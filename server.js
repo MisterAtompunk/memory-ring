@@ -2,36 +2,69 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const config = require('./config');
 const storage = require('./core/storage');
-const { SensoryBus } = require('./core/sensoryBus');
+const { bus } = require('./core/sensoryBus');   // the thalamus: the node's one bus, read by mind.js
 const sampling = require('./core/sampling');
-const { QUERIES, resolve: resolveSubject } = require('./core/queries');
-const sensoryBus = new SensoryBus();
+const { QUERIES, resolve: resolveSubject, TIERS, tierOf } = require('./core/queries');
+const faculties = require('./core/faculties');   // the thalamus one scale in: the ring's own faculties, as lines
+const llm = require('./core/llmAdapter');        // the language door; attaches the faculties' seed
 const mind = require('./core/mind');
 const dreamEngine = require('./core/dreamEngine');
 const network = require('./core/network');
 const milestones = require('./core/milestones');
 const tools = require('./core/tools');
+const forge = require('./core/forge');   // what the Forge does to a ring, by hand
 const app = express();
+// === BEHIND A PROXY ===
+// A TLS proxy on this machine, in front of the node for rings that reach it
+// by https, says who posted in X-Forwarded-For, and is taken at its word: the
+// limits below count each caller, not the proxy. A proxy on another machine
+// is named in TRUST_PROXY, as Express reads it ("loopback, 10.0.0.5"); "off"
+// takes no one's word. Anyone else's X-Forwarded-For is not taken. (Until
+// Dec 9 no one's was: behind a proxy every caller counted as the proxy, and
+// the limiter said so in the log at the first post.)
+{
+    const trust = String(process.env.TRUST_PROXY || 'loopback').trim();
+    try { app.set('trust proxy', /^(false|no|off|none)$/i.test(trust) ? false : trust); }
+    catch (e) { console.error(`TRUST_PROXY is not an address Express can read (${e.message}). A proxy on this machine is trusted.`); app.set('trust proxy', 'loopback'); }
+}
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors());
 // === PAYLOAD LIMITS (Route-Specific) ===
-// Default limit for chat and normal operations
-app.use(express.json({ limit: '10mb' }));
-// Heavy parser for import and vision routes only
+// A ring, a picture, a recording or a file comes in big: its route reads it
+// up to 50 MB (heavyParser, on the route, after the key is checked). Every
+// other request is read here, up to 10 MB. The heavy routes are passed over
+// here: read here first, they met the 10 MB limit and were refused before
+// their own could apply. A route that takes heavyParser is listed in HEAVY.
 const heavyParser = express.json({ limit: '50mb' });
+const lightParser = express.json({ limit: '10mb' });
+const HEAVY = new Set(['/api/import', '/api/vision', '/api/transcribe', '/api/upload',
+    '/api/forge/write', '/api/forge/author', '/api/forge/sync']);
+const heavyRoute = p => HEAVY.has(String(p).toLowerCase().replace(/\/+$/, ''));
+app.use((req, res, next) => (heavyRoute(req.path) ? next() : lightParser(req, res, next)));
+// Express 5 leaves req.body undefined when a request sends nothing; the routes
+// read it as an empty object, as Express 4 gave it.
+app.use((req, res, next) => { if (req.body === undefined) req.body = {}; next(); });
 app.use(express.static('public'));
 // === RATE LIMITING ===
+// The senses post on their own clock: an eye's heartbeat and news, an ear's,
+// a Pi's. They are counted apart from the page's other calls, so a busy room
+// heard and seen from the chat page never uses up the operator's turns.
 const apiLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute window
-    max: 30, // 30 requests per minute per IP
+    limit: 30, // 30 requests per minute per IP
+    skip: req => req.path.startsWith('/sensory/'),
     message: { error: "Thermodynamic limit reached. The entity requires a moment to process." }
 });
+const senseLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    limit: 120, // the senses' posts, per minute per IP
+    message: { error: "The senses are posting faster than the node can take. It takes a breath." }
+});
+app.use('/api/sensory/', senseLimiter);
 app.use('/api/', apiLimiter);
 // === API KEY AUTHENTICATION ===
 // Optional. If MR_API_KEY is set in .env, all /api routes require it.
@@ -46,57 +79,88 @@ const requireAuth = (req, res, next) => {
     }
     next();
 };
-app.use('/api', requireAuth);
-// === VISION BACKEND CONFIG ===
-const visionConfig = {
-    model: process.env.VISION_MODEL || 'llava',
-    endpoint: process.env.LLM_BASE_URL || 'http://127.0.0.1:11434/v1'
-};
-// === VISION CONFIG ENDPOINT (for adaptive retina) ===
 // The front end reads the version from here rather than embedding it. Nothing
-// in public/ should contain a version literal.
+// in public/ should contain a version literal. Public so the boot banner and
+// the Forge's node check still work when MR_API_KEY is set.
 app.get('/api/version', (req, res) => {
     res.json({ version: config.version, codename: config.codename });
 });
+app.use('/api', requireAuth);
+// === THE SIGHT LINE ===
+// Which model looks is the sight line's (core/faculties.js): the entry a look
+// would go to now. What the eye is asked is chosen per look, by the entry
+// that answers (PROMPT TIERS, core/queries.js).
+const sightModel = () => { const c = faculties.first('see'); return c ? c.model : (process.env.VISION_MODEL || 'llava'); };
+// === VISION CONFIG ENDPOINT (for adaptive retina) ===
 
 app.get('/api/config/vision', requireAuth, (req, res) => {
-    res.json({ model: visionConfig.model });
+    // The eyes take their scale from here: config.js is the one source, and
+    // neither the browser nor the Pi can read it.
+    res.json({ model: sightModel(), eye: config.scales.eye });
 });
 // === MULTIMODAL CONFIG ENDPOINTS ===
+// The ears and the voice are lines (HEARING AND VOICE, in core/faculties.js):
+// there is one when its line has an entry to try, and what is shown is the
+// entry a call would try first.
 app.get('/api/config/ears', requireAuth, (req, res) => {
-    const available = !!(process.env.WHISPER_PATH && process.env.WHISPER_MODEL);
-    res.json({ available, model: available ? path.basename(process.env.WHISPER_MODEL, '.bin') : null });
+    const c = faculties.first('hearing');
+    // The ear on the chat page is a sense line, and takes the eye's scale
+    // from here, as the eye does: one scale for the senses.
+    res.json({ available: !!c, model: c ? path.basename(c.model, '.bin') : null, entry: c ? faculties.labelOf(c) : null, eye: config.scales.eye });
 });
 app.get('/api/config/voices', requireAuth, (req, res) => {
-    const available = !!(process.env.PIPER_PATH && process.env.PIPER_VOICE);
-    res.json({ available, defaultVoice: available ? path.basename(process.env.PIPER_VOICE, '.onnx') : null });
+    const c = faculties.first('voice');
+    res.json({ available: !!c, defaultVoice: c ? (c.e.voice || path.basename(c.model, '.onnx')) : null, entry: c ? faculties.labelOf(c) : null });
 });
-// INIT NETWORK IDENTITY
+// THE NODE'S OWN RING
+// The first ring in its folder that loads. It is the ring the node dreams for
+// and answers the network as. A node that started empty takes the first ring
+// made or loaded, with no restart, and a file that can't be loaded is passed
+// over rather than taken. Taking it gives it a key, if it has none, and the
+// key is saved with it: its address on the network (network.js).
 let localIdentity = null;
-(async () => {
-    const ids = await storage.listIdentityFiles();
-    if (ids.length > 0) {
-        localIdentity = await storage.loadIdentity(ids[0]);
-        await network.init(localIdentity);
+async function ownRing() {
+    if (localIdentity) return localIdentity;
+    for (const id of await storage.listIdentityFiles()) {
+        const data = await storage.loadIdentity(id);
+        if (!data) continue;
+        localIdentity = data;
+        const key = network.ensure(data);
+        if (key.born) await storage.saveIdentity(data.id, data);
+        console.log(`\u{1f4e1} Network: ${(data.identity && data.identity.name) || data.id} is ${key.address}, with ${(data.network.links || []).length} link${(data.network.links || []).length === 1 ? '' : 's'}.`);
+        break;
     }
-})();
+    return localIdentity;
+}
+// What the pages are sent of a ring: all of it but its private key.
+function publicOf(data) {
+    if (!data || !data.network || !data.network.privateKey) return data;
+    const { privateKey, ...rest } = data.network;
+    return Object.assign({}, data, { network: rest });
+}
 // === SOUL SLOT: IMPORT IDENTITY ===
 app.post('/api/import', heavyParser, async (req, res) => {
     try {
         const { identityData } = req.body;
         
-        // Relaxed Validation
-        // We only strictly require an ID (filename) and Memories (array).
-        // The 'name' is often nested inside 'identity', so we don't block on it.
-        if (!identityData || !identityData.id || !Array.isArray(identityData.memories)) {
-            return res.status(400).json({ success: false, error: "Invalid Soul Format (Missing id or memories)." });
-        }
-        // SCAN MILESTONES: Analyze memory corpus for development flags
-        const scanned = milestones.scan(identityData);
+        // A ring that isn't whole is refused, with the reason: it needs an id,
+        // a list of memories, and a memory in every slot. The 'name' is often
+        // nested inside 'identity', so we don't block on it. Nothing is
+        // changed in a ring the node was handed, and nothing is saved.
+        const refusal = why => res.status(400).json({ success: false, error: `This ring was not imported: ${why}.` });
+        const why = storage.whyNotWhole(identityData);
+        if (why) return refusal(why);
+        // SCAN MILESTONES: Analyze memory corpus for development flags. A
+        // ring the scan can't read is refused like any other that can't be
+        // carried, before anything is saved.
+        let scanned;
+        try { scanned = milestones.scan(identityData); }
+        catch (e) { return refusal(`it can't be carried into today's shape (${e.message})`); }
         await storage.saveIdentity(scanned.id, scanned);
-        
-        const displayName = identityData.name || identityData.identity?.name || identityData.id;
-        
+
+        // Said only after the save, and only with a name that is a word.
+        const displayName = [identityData.name, identityData.identity && identityData.identity.name, identityData.id]
+            .find(n => typeof n === 'string' && n);
         console.log(`✨ Soul Imported: ${displayName} (${identityData.id})`);
         res.json({ success: true, message: "Identity Integrated." });
     } catch (error) {
@@ -107,107 +171,240 @@ app.post('/api/import', heavyParser, async (req, res) => {
 // === ACTIVE ENDPOINTS ===
 app.post('/api/chat', async (req, res) => {
     try {
-        const { identityId, message, sessionId } = req.body;
-        const result = await mind.think(identityId, message, sessionId);
+        // origin says who sent the message: 'operator' or 'system'. mind.js
+        // treats anything else as absent and falls back to its markers.
+        // speaker is who the page says is speaking, when its field is filled
+        // (THE PAGE SAYS WHO IS SPEAKING, in core/memory.js).
+        const { identityId, message, sessionId, origin, speaker } = req.body;
+        const result = await mind.think(identityId, message, sessionId, origin, undefined, typeof speaker === 'string' ? { speaker } : {});
+        res.json({ success: true, ...result });
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+// === THE OPERATOR'S CONFIRMATION ===
+// The page says it has shown a reply. That completes the exchange the operator
+// opened, and that is where the turn mints: once, in mind.confirm().
+app.post('/api/confirm', async (req, res) => {
+    try {
+        const { identityId, exchange } = req.body || {};
+        if (!identityId || !exchange) return res.status(400).json({ error: "identityId and exchange required" });
+        const result = await mind.confirm(identityId, exchange);
         res.json({ success: true, ...result });
     } catch (error) { res.status(500).json({ error: error.message }); }
 });
 // === SENSORY ENDPOINTS ===
-// SENSORY INGESTION - Accepts pre-digested perception from any source (PWA, Pi, etc)
+// THE SENSES REPORT TO THE THALAMUS. Every eye posts on its own labeled line,
+// what it is and where it is: its state, what it holds, and what arrived or
+// left. The route hands each post to the node's one bus, which mind.js reads
+// for WORLD, and replies with the line as the bus now holds it. The eye checks
+// that against what it holds and confirms: that is the handshake. Wake, sleep,
+// heartbeat and confirmation are all posts on this same route.
+//
+// A post grades nothing, and it reaches the ring in two ways only. When it
+// completes an exchange it mints: an eye's confirmed news on a line the node
+// was holding open, or a percept a second line confirmed. And when it sends
+// something up a scale, that is written to memory, once, through the memory
+// scale's one write: a percept a second line at the same place confirmed, or
+// the answer to a question asked of an eye. A heartbeat, a look on a timer
+// and a look nobody confirmed write nothing, so the eyes' volume never ticks
+// memory's clock.
+//
+// THE WAY DOWN rides on the same answer: what the entity said to this line, a
+// question for this eye, and whether a turn is out. The thalamus says what
+// there is for the line; the eye acts on it.
+//
+// And a post can fire a turn, in one case: it sent a percept up. See THE
+// THALAMUS TO THE TURN, below.
 app.post('/api/sensory/:identityId', async (req, res) => {
     try {
         const { identityId } = req.params;
-        const { who, narrative, tags, importance, metadata, channel,
-                kind, query, result, instrument, askLagMs } = req.body;
-        
+        const b = req.body || {};
+        if (!b.line) {
+            return res.status(400).json({ error: "This eye names no line, so it predates the node's "
+                + "thalamus. Copy the new sensors/sensor.js to the Pi, or reload the chat page." });
+        }
         const data = await storage.loadIdentity(identityId);
         if (!data) return res.status(404).json({ error: "Identity not found" });
 
-        // --- CROSS-MODAL FUSION ---
-        // Sensors post independently; only the server sees all of them. Ask the
-        // bus how much corroboration this perception has, and let that set
-        // importance instead of a flat 1.2.
-        const memId = `sens-${Date.now().toString(36)}`;
-        const fusion = sensoryBus.admit(identityId, {
-            channel: channel || (metadata && metadata.channel) || 'vision',
-            at: (metadata && metadata.timestamp) || null,
-            memoryId: memId,
-            trigger: metadata && metadata.trigger
+        const line = bus.receive(identityId, b);
+        let minted = 0;
+        for (const exchange of line.earned) minted += milestones.mint(data, exchange);
+        // What moved up is an input to memory like any other: a write that
+        // takes a weight and ticks every other entry, and the ring was
+        // active when it came, as it is after a turn.
+        const kept = line.up.map(item => mind.remember(data, mind.sensed(item, data)));
+        if (kept.length) data.lastActive = new Date().toISOString();
+        if (minted || kept.length) await storage.saveIdentity(identityId, data);
+        // An eye answered a question: whoever asked is told, now that the
+        // answer is written.
+        if (line.answered) answerAsk(line.answered);
+        // What moved up as a percept is a crossing, and it fires a turn when
+        // its nots allow. The turn is not waited for: the eye's post is
+        // answered now, and that answer says a turn is out.
+        const crossed = line.up.findIndex(item => item.kind === 'perception');
+        // Every sight that moved up is named by the knower, through the field
+        // (THE EYES NAME THROUGH THE FIELD, core/mind.js): the one that fires
+        // a turn is named in it, first, and any other here and now.
+        line.up.forEach((item, i) => {
+            if (item.kind === 'perception' && i !== crossed) nameSight(identityId, kept[i].id, item);
         });
+        if (crossed >= 0) senseTurn(identityId, line.up[crossed], kept[crossed].id);
 
-        const memory = {
-            id: memId,
-            who: who || "Retina",
-            // A measurement and a perception are different kinds of thing. The
-            // ring could not tell them apart, which is how a bare "4" came back
-            // as something to narrate around.
-            what: kind === 'measurement' ? "Foveal Measurement" : "Sensory Perception",
-            kind: kind || 'perception',
-            ...(kind === 'measurement' ? {
-                query, result, instrument: instrument || 'foveal retina',
-                // Staleness of the frame this measurement was taken from.
-                ...(askLagMs != null ? { askLagMs } : {})
-            } : {}),
-            narrative: narrative,
-            when: new Date().toISOString().slice(0, 10),
-            tags: [...new Set([...(tags || ["sensory"]),
-                    fusion.coincidence >= 2 ? 'corroborated' : 'uncorroborated'])],
-            channel: fusion.channel,
-            // Explicit `importance` in the request still wins, so a caller can
-            // override. Otherwise the coincidence count decides.
-            importance: importance !== undefined && importance !== 1.2
-                        ? importance : fusion.importance,
-            fusion: {
-                coincidence: fusion.coincidence,
-                agreedWith: fusion.agreedWith,
-                confidence: fusion.confidence,
-                isEvidence: fusion.isEvidence
-            },
-            metadata: metadata || {},
-            created: new Date().toISOString(),
-            recalls: 0
-        };
-        data.memories.push(memory);
-
-        // Raise earlier perceptions that this one just corroborated. The first
-        // channel to report an event could not know it would be confirmed.
-        for (const p of (fusion.promote || [])) {
-            const prior = data.memories.find(m => m.id === p.memoryId);
-            if (!prior) continue;
-            prior.importance = Math.max(prior.importance || 0, p.importance);
-            prior.fusion = { coincidence: p.coincidence, agreedWith: p.agreedWith,
-                             confidence: p.confidence, isEvidence: true,
-                             promotedBy: fusion.channel };
-            prior.tags = [...new Set([...(prior.tags || []).filter(x => x !== 'uncorroborated'),
-                                      'corroborated'])];
-        }
-
-        data.lastActive = new Date().toISOString();
-        data.credits += 2;
-        
-        await storage.saveIdentity(identityId, data);
-        if (kind === 'measurement' && askLagMs != null) {
-            const warn = askLagMs > 3000 ? ' \u26a0 STALE — the pose may have ended' : '';
-            console.log(`\u23f1 SHUTTER: frame exposed ${askLagMs}ms after the question`
+        if (b.kind === 'measurement' && b.askLagMs != null) {
+            const warn = b.askLagMs > 3000 ? ' ⚠ STALE — the pose may have ended' : '';
+            console.log(`⏱ SHUTTER: frame exposed ${b.askLagMs}ms after the question`
                 + ` was asked${warn}`);
         }
-        const mark = fusion.coincidence >= 3 ? '###' : fusion.coincidence >= 2 ? '##' : '#';
-        console.log(`👁️ [${fusion.channel}] ${mark} x${fusion.coincidence}`
-            + `${fusion.agreedWith.length ? ' with ' + fusion.agreedWith.join(',') : ''}`
-            + ` imp=${memory.importance} :: ${narrative.substring(0, 44)}...`);
-        res.json({ success: true, message: "Perception Integrated.",
-                   memoryId: memory.id, fusion });
+        // The log says what the thalamus kept: a client can send anything.
+        const word = v => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+        const events = (Array.isArray(b.events) ? b.events : []).filter(e => e && typeof e === 'object');
+        console.log(`${line.sense === 'audio' ? '👂' : '👁️'} [${line.where} · ${line.line}] ${line.state}`
+            + (events.length ? ` :: ${events.map(e => `${word(e.field)} ${word(e.crossing)}: ${word(e.value).substring(0, 30)}`).join(' · ')}` : '')
+            + (b.kind === 'measurement' ? ` :: measured "${word(b.result).substring(0, 30)}"` : '')
+            + (line.report.confirmed.length ? ` :: confirmed ${line.report.confirmed.join(', ')}` : '')
+            + (minted ? ` :: minted ${minted} (${line.earned.map(e => e.scale).join(', ')})` : '')
+            + (kept.length ? ` :: remembered ${kept.map(m => `"${String(m.what).substring(0, 30)}"`).join(', ')}` : '')
+            + (line.answered ? ` :: answered the ${line.answered.from}'s question` : '')
+            + (line.down.ask ? ` :: asked "${line.down.ask.subject.substring(0, 30)}"` : '')
+            + (line.down.said ? ` :: told what the entity said` : ''));
+        res.json(Object.assign({ success: true, line, seq: line.seq }, line.down, bus.attending(identityId) ? { thinking: true } : {}));
     } catch (error) { 
         console.error("Sensory ingestion failed:", error);
         res.status(500).json({ error: error.message }); 
     }
 });
+// === THE WAY DOWN: A QUESTION FOR AN EYE ===
+// The thalamus hands a question to whichever eye is open, on that eye's next
+// post, and the eye's measurement answers it. Asking waits for that answer:
+// `measured` says whether the eye brought one back, and when nobody can be
+// asked, the reason says why at once. The thalamus lets a question lapse when
+// no eye is left to take it or the eye that took it never answers, and the
+// one waiting is told that too.
+const awaited = new Map();   // an ask's name -> what its answer is handed to
+function answerAsk(answered) {
+    const hand = awaited.get(answered.id);
+    if (hand) hand(answered);
+}
+function askAnEye(identityId, q) {
+    const ask = bus.ask(identityId, q);
+    if (!ask) {
+        return Promise.resolve({ measured: false,
+            reason: bus.asking(identityId) ? 'an eye is already answering a question' : 'no eye is open' });
+    }
+    return new Promise(resolve => {
+        const done = answer => { clearInterval(watch); awaited.delete(ask.id); resolve(answer); };
+        // Once a second: is the question still out?
+        const watch = setInterval(() => {
+            const out = bus.asking(identityId);
+            if (!out || out.id !== ask.id) done({ measured: false, reason: 'no eye answered' });
+        }, 1000);
+        if (watch.unref) watch.unref();
+        awaited.set(ask.id, a => done(a.measured
+            ? { measured: true, line: a.line, where: a.where }
+            : { measured: false, line: a.line, where: a.where, reason: 'the eye brought nothing back' }));
+    });
+}
+// A page whose own eye is off asks here, and the turn goes on as it does when
+// the page's eye answers.
+app.post('/api/ask/:identityId', async (req, res) => {
+    try {
+        const { identityId } = req.params;
+        const { subject, where } = req.body || {};
+        if (typeof subject !== 'string' || !subject.trim()) return res.status(400).json({ error: "subject required" });
+        const data = await storage.loadIdentity(identityId);
+        if (!data) return res.status(404).json({ error: "Identity not found" });
+        res.json(Object.assign({ success: true }, await askAnEye(identityId, { subject, where, from: 'page' })));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+// === THE THALAMUS TO THE TURN ===
+// What the thalamus sends up as a percept is a crossing: a second line at the
+// same place confirmed a change. It fires one turn, the node's own voice
+// telling the entity what its senses reported, and the reply goes back down
+// the lines that told it. Nobody asked, so the turn mints nothing.
+//
+// A reply that is a focus request goes down as a question for an eye at that
+// place. The answer comes up as a measurement, and the node delivers it
+// itself, in a system's turn, as the chat page does for the operator; that
+// reply goes down the same lines.
+//
+// Its nots. Never while a turn or a dream is out for the ring, and the whole
+// of this, the reply and the look it may ask for, is one turn out. No more
+// than one a heartbeat, which is the eye's own bound carried up. A crossing
+// that comes sooner, or while a turn is out, fires nothing, then or later:
+// its percept is in memory either way, and the thalamus holds what is there
+// now. A call that fails writes nothing and says nothing, and its heartbeat is
+// waited out like any other. And a delivery that asks to look again is not
+// asked: one look to a turn.
+const firedAt = new Map();   // ring -> when its senses last fired a turn
+const FOCUS = /\[FOCUS:\s*"?([^"\]]+)"?\]/i;
+function whyNoTurn(identityId, now) {
+    if (bus.attending(identityId)) return 'a turn is out';
+    if (dreamEngine.dreaming.has(String(identityId))) return 'a dream is out';
+    if (now - (firedAt.get(identityId) || 0) < config.scales.eye.heartbeatMs) return 'one fired within the heartbeat';
+    return null;
+}
+// A sight is named whether or not a turn fires for it. Not waited for: the
+// eye's post is answered now.
+function nameSight(identityId, id, item) {
+    mind.nameSeen(identityId, id, item).catch(e => console.error(`Naming a sight failed: ${e.message}`));
+}
+async function senseTurn(identityId, item, written) {
+    const eyes = `the ${item.where}'s senses (${(item.lines || []).join(', ')})`;
+    const held = whyNoTurn(identityId, Date.now());
+    if (held) {
+        console.log(`🧠 SENSES: ${eyes} report a change, and no turn fires: ${held}.`);
+        nameSight(identityId, written, item);
+        return;
+    }
+    firedAt.set(identityId, Date.now());
+    bus.attending(identityId, true);
+    try {
+        console.log(`🧠 SENSES: ${eyes} report a change. A turn fires.`);
+        const told = { where: item.where, lines: item.lines };
+        const turn = await mind.sense(identityId, item, written);
+        if (!turn.said) return;
+        const focus = String(turn.response).match(FOCUS);
+        if (!focus) {
+            const heard = bus.say(identityId, Object.assign({ text: turn.response }, told));
+            console.log(`🧠 SENSES: the entity's reply goes down ${heard.length ? `the line${heard.length === 1 ? '' : 's'} that told it (${heard.join(', ')})` : 'no line: none of them is open'}.`);
+            return;
+        }
+        // What it said before the closer look goes down the lines that told
+        // it, as the page shows the operator's (THE EXCHANGE MOVES UP WHOLE,
+        // in mind.js).
+        const before = String(turn.response).slice(0, focus.index).trim();
+        if (before) bus.say(identityId, Object.assign({ text: before }, told));
+        // The entity asks to look closer, and an eye at that place is asked.
+        const subject = focus[1].trim();
+        const answer = await askAnEye(identityId, { subject, where: item.where, from: 'node' });
+        if (!answer.measured) {
+            console.log(`🧠 SENSES: the entity asked to look (${subject}), and ${answer.reason}.`);
+            // Nothing will be delivered: the exchange it opened closes as it stood.
+            await mind.closeOpenOf(identityId, { source: 'sense' }, 'the eye brought nothing back');
+            return;
+        }
+        // The node delivers the reading itself. A delivery's own focus
+        // request is not asked, and a reply that is only one says nothing.
+        const delivery = await mind.think(identityId, mind.delivery(), 'senses', 'system');
+        const text = delivery.said ? String(delivery.response || '').replace(FOCUS, '').trim() : '';
+        if (text) bus.say(identityId, Object.assign({ text }, told));
+        console.log(`🧠 SENSES: the entity looked (${subject}), and ${text ? 'its reading goes down the lines that told it' : 'said nothing of it'}.`);
+    } catch (error) {
+        console.error(`The senses' turn failed: ${error.message}`);
+    } finally {
+        bus.attending(identityId, false);
+    }
+}
 // VISION SWITCHBOARD
 app.post('/api/vision', heavyParser, async (req, res) => {
     try {
-        const { image, images, prompt, samples, subject } = req.body;
-        
-        if ((!image && !images) || !prompt) {
+        const { image, images, prompt, samples, subject, look, query } = req.body;
+        // An eye says what it wants (look: 'peripheral', or 'foveal' with a
+        // query or a subject), and the node words it for the model that
+        // answers. The chat page's eye and the Pi both say it this way. A
+        // literal prompt, from a caller that sends one, passes through as it came.
+        const wants = look === 'peripheral' || look === 'foveal' ? look : null;
+
+        if ((!image && !images) || (!prompt && !wants)) {
             return res.status(400).json({ error: "Image and prompt required" });
         }
 
@@ -227,7 +424,7 @@ app.post('/api/vision', heavyParser, async (req, res) => {
         // Strip any leading instruction wrapper before testing. Only a SINGLE
         // remaining word may resolve — so a literal query that happens to
         // contain "object" is still passed through untouched.
-        let effectivePrompt = prompt;
+        let effectivePrompt = wants === 'foveal' ? String(query || subject || '') : prompt;
 
         // A SUBJECT FIELD is authoritative. It cannot be mangled by a caller
         // editing the prompt string, which is exactly how "[FOCUS: wall]"
@@ -247,9 +444,9 @@ app.post('/api/vision', heavyParser, async (req, res) => {
         }
 
         // Legacy path: subject embedded in the prompt string.
-        const stripped = String(prompt)
-            .replace(/^\s*(?:look at (?:this|the) image and answer\s*:?|examine this image\s*:?|question\s*:?)\s*/i, '')
-            .trim();
+        const STRIP = /^\s*(?:look at (?:this|the) image and answer\s*:?|examine this image\s*:?|question\s*:?)\s*/i;
+        const literal = wants ? '' : String(prompt);
+        const stripped = literal.replace(STRIP, '').trim();
         const subjectKey = /^[a-z]+$/i.test(stripped) ? stripped.toLowerCase() : null;
         const legacy = (!subject && subjectKey) ? resolveSubject(subjectKey) : null;
         if (legacy) {
@@ -257,13 +454,30 @@ app.post('/api/vision', heavyParser, async (req, res) => {
             console.log(`🎯 subject "${subjectKey}"`
                 + (legacy.aliased ? ` -> alias for "${legacy.subject}"` : '')
                 + ` -> fixed query`);
-        } else if (!subject && stripped !== String(prompt).trim()) {
+        } else if (!subject && !wants && stripped !== literal.trim()) {
             // Wrapper stripped, no subject matched: pass the inner text on.
             // Guarded on !subject — without it this branch overwrote a query
             // the subject field had already resolved correctly.
             effectivePrompt = stripped;
         }
-        const ollamaBase = visionConfig.endpoint.replace('/v1', '');
+        // The words for one entry. A subject's fixed query is the same for
+        // every tier; a peripheral look and a foveal query are worded by the
+        // tier of the entry answering; a literal prompt is as it came.
+        const resolvedQuery = resolved ? resolved.query : legacy ? legacy.query : null;
+        const textFor = entry => {
+            if (resolvedQuery) return resolvedQuery;
+            if (wants === 'peripheral') return TIERS[tierOf(entry)].peripheral;
+            if (wants === 'foveal') {
+                // Worded by the tier, then read as the node has always read a
+                // wrapped query: the wrapper it knows comes off, as it did when
+                // the eye wrapped it.
+                const t = TIERS[tierOf(entry)].foveal(effectivePrompt);
+                if (subject) return t;
+                const inner = t.replace(STRIP, '').trim();
+                return inner !== t.trim() ? inner : t;
+            }
+            return effectivePrompt;
+        };
 
         // --- AGREEMENT AT THE INSTRUMENT ---
         // The retina pools across photoreceptors and across saccades BEFORE
@@ -279,30 +493,34 @@ app.post('/api/vision', heavyParser, async (req, res) => {
             .map(i => String(i).replace(/^data:image\/\w+;base64,/, ''));
         const n = Math.max(1, Math.min(5, parseInt(samples) || frames.length));
 
-        const askOnce = async (imageData) => {
-            const response = await fetch(`${ollamaBase}/api/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    model: visionConfig.model,
-                    messages: [{ role: 'user', content: effectivePrompt, images: [imageData] }],
-                    stream: false
-                })
-            });
-            const result = await response.json();
-            return result.message?.content || '';
+        // Each look walks the sight line (core/faculties.js), inside the
+        // profile's time budget, as every model call: a look still unanswered
+        // then fails, and the eye keeps what it held. A vote is one
+        // instrument: its samples go to the entry that answered the first.
+        let pin = null, seenBy = null, asked = null;
+        const askOnce = async (imageData, alone) => {
+            const { words, report } = await faculties.call('see', { text: textFor, images: [imageData], ...(pin ? { pin } : {}) });
+            // A lone look the model server refused is a failed call, not an
+            // empty answer. The eye is told it failed, and knows it hasn't
+            // looked. In a vote, a refused sample says nothing, as before.
+            if (!report.ok && alone) {
+                throw new Error(report.error || `the model server answered ${report.status}`);
+            }
+            if (report.ok && !pin) { pin = report.entry; seenBy = report.entry; asked = report.asked; }
+            return report.ok ? (words || '') : '';
         };
 
         // Log the QUERY, not just the size. The focus query is composed by the
         // entity and handed to a small vision model, and a florid query
         // measurably degrades what comes back — but it was never visible.
-        const shortPrompt = String(effectivePrompt).replace(/\s+/g, ' ').slice(0, 90);
+        const firstEntry = faculties.first('see');
+        const shortPrompt = String(textFor(firstEntry || {})).replace(/\s+/g, ' ').slice(0, 90);
         console.log(`🔍 Vision request, ${frames.length} frame(s), ${n} sample(s), `
             + `${frames[0].length} chars\n   ask: "${shortPrompt}"`);
 
         const raws = [];
         for (let i = 0; i < n; i++) {
-            raws.push(await askOnce(frames[i % frames.length]));
+            raws.push(await askOnce(frames[i % frames.length], n === 1));
         }
 
         if (n === 1) {
@@ -316,10 +534,10 @@ app.post('/api/vision', heavyParser, async (req, res) => {
             } else {
                 console.log(`🔍 Vision processed: ${digest.substring(0, 80)}...`);
             }
-            return res.json({ digest });
+            return res.json({ digest, ...(seenBy ? { seenBy } : {}) });
         }
 
-        const v = sampling.vote(raws, effectivePrompt);
+        const v = sampling.vote(raws, asked || textFor(firstEntry || {}));
         // A failed measurement reports as one. Three samples giving "1", "4"
         // and "urn" is not a value to choose between.
         const digest = v.reliable ? (v.raw || v.value) : '';
@@ -330,6 +548,7 @@ app.post('/api/vision', heavyParser, async (req, res) => {
 
         res.json({
             digest,
+            ...(seenBy ? { seenBy } : {}),
             agreement: {
                 value: v.value, k: v.agreement, n: v.samples,
                 ratio: v.ratio, reliable: v.reliable,
@@ -341,74 +560,78 @@ app.post('/api/vision', heavyParser, async (req, res) => {
         res.status(500).json({ error: "Vision processing failed: " + error.message });
     }
 });
-// === THE EARS (whisper.cpp — Speech-to-Text) ===
+// === THE FACULTIES: SET AND SEEN (-ba) ===
+// The operator's lines (core/faculties.js): what each faculty tries, in what
+// order, and what each service has. Keys go in and never come back out. A
+// change is live at once: the next call walks the new line.
+app.get('/api/faculties', (req, res) => {
+    res.json(faculties.view());
+});
+app.put('/api/faculties', (req, res) => {
+    const r = faculties.save(req.body);
+    if (!r.ok) return res.status(400).json(r);
+    res.json(Object.assign({ ok: true }, faculties.view()));
+});
+// What is at an address the operator is about to add: its format and models.
+app.post('/api/faculties/ask', async (req, res) => {
+    const { address, format, key } = req.body || {};
+    if (typeof address !== 'string' || !address.trim()) return res.status(400).json({ ok: false, why: 'an address is needed' });
+    if (format != null && format !== 'ollama' && format !== 'openai') return res.status(400).json({ ok: false, why: 'the format is ollama or openai' });
+    if (key != null && typeof key !== 'string') return res.status(400).json({ ok: false, why: 'a key is text' });
+    res.json(await faculties.askAddress(address.trim(), format || null, key && key.trim() ? key.trim() : null));
+});
+// One small call to one entry: does it answer?
+app.post('/api/faculties/test', async (req, res) => {
+    const { service, model, line } = req.body || {};
+    if (typeof service !== 'string' || typeof model !== 'string' || !model.trim()) return res.status(400).json({ ok: false, why: 'a service and a model are needed' });
+    res.json(await faculties.test(service, model.trim(), typeof line === 'string' ? line : null));
+});
+// A line starts again from the order written: the operator's lever when a
+// fallback has become the habit.
+app.post('/api/faculties/restart', (req, res) => {
+    const { line } = req.body || {};
+    if (typeof line !== 'string' || !line.trim()) return res.status(400).json({ ok: false, why: 'a line is needed' });
+    const r = faculties.restart(line.trim());
+    res.status(r.ok ? 200 : 400).json(r);
+});
+// === THE EARS: the hearing line (Speech-to-Text) ===
+// whisper.cpp from the .env, or any entry the operator lined up (HEARING AND
+// VOICE, in core/faculties.js). What the page sends and gets back is as before.
 app.post('/api/transcribe', heavyParser, async (req, res) => {
     try {
-        if (!process.env.WHISPER_PATH || !process.env.WHISPER_MODEL) {
-            return res.status(501).json({ error: "Ears not configured. Set WHISPER_PATH and WHISPER_MODEL in .env" });
+        if (!faculties.first('hearing')) {
+            return res.status(501).json({ error: "Ears not configured. Set WHISPER_PATH and WHISPER_MODEL in .env, or add an entry to the hearing line on the faculties panel" });
         }
         const { audio } = req.body;
         if (!audio) return res.status(400).json({ error: "Audio data required" });
-        // Decode base64 audio to temp WAV file
         const audioBuffer = Buffer.from(audio, 'base64');
-        const tempFile = path.join(os.tmpdir(), `mr-audio-${Date.now()}.wav`);
-        fs.writeFileSync(tempFile, audioBuffer);
         console.log(`👂 Transcription request, audio size: ${audioBuffer.length} bytes`);
-        // Shell out to whisper-cli
-        const result = await new Promise((resolve, reject) => {
-            execFile(process.env.WHISPER_PATH, [
-                '-m', process.env.WHISPER_MODEL,
-                '-f', tempFile,
-                '--no-timestamps',
-                '--no-prints',
-                '-t', '4'
-            ], { timeout: 30000 }, (error, stdout, stderr) => {
-                // Clean up temp file
-                try { fs.unlinkSync(tempFile); } catch (e) {}
-                if (error) return reject(error);
-                resolve(stdout.trim());
-            });
-        });
-        console.log(`👂 Transcribed: ${result.substring(0, 60)}...`);
-        res.json({ transcript: result });
+        const r = await faculties.hear(audioBuffer);
+        if (!r.ok) throw new Error(r.report.error);
+        console.log(`👂 Transcribed (${r.report.entry}): ${String(r.text).substring(0, 60)}...`);
+        // Which entry heard it, so the ear's report names it (THE COCHLEA).
+        res.json({ transcript: r.text, heardBy: r.report.label });
     } catch (error) {
         console.error("🔴 Transcription Error:", error.message);
         res.status(500).json({ error: "Transcription failed: " + error.message });
     }
 });
-// === THE VOICE (Piper TTS — Text-to-Speech) ===
+// === THE VOICE: the voice line (Text-to-Speech) ===
+// Piper from the .env, with a ring's own voice from PIPER_VOICE_ and its id,
+// or any entry the operator lined up.
 app.post('/api/speak', async (req, res) => {
     try {
-        if (!process.env.PIPER_PATH) {
-            return res.status(501).json({ error: "Voice not configured. Set PIPER_PATH and PIPER_VOICE in .env" });
+        if (!faculties.first('voice')) {
+            return res.status(501).json({ error: "Voice not configured. Set PIPER_PATH and PIPER_VOICE in .env, or add an entry to the voice line on the faculties panel" });
         }
         const { text, identity } = req.body;
         if (!text) return res.status(400).json({ error: "Text required" });
-        // Check for entity-specific voice, fall back to default
-        const voiceKey = `PIPER_VOICE_${identity}`;
-        const voicePath = process.env[voiceKey] || process.env.PIPER_VOICE;
-        if (!voicePath) return res.status(501).json({ error: "No voice model configured" });
-        const tempFile = path.join(os.tmpdir(), `mr-speech-${Date.now()}.wav`);
-        console.log(`🗣️ Speech request: "${text.substring(0, 40)}..." voice: ${path.basename(voicePath)}`);
-        // Shell out to Piper
-        await new Promise((resolve, reject) => {
-            const piper = execFile(process.env.PIPER_PATH, [
-                '--model', voicePath,
-                '--output_file', tempFile
-            ], { timeout: 30000 }, (error) => {
-                if (error) return reject(error);
-                resolve();
-            });
-            // Pipe text to stdin
-            piper.stdin.write(text);
-            piper.stdin.end();
-        });
-        // Stream WAV file back to browser
-        const audioData = fs.readFileSync(tempFile);
-        try { fs.unlinkSync(tempFile); } catch (e) {}
-        console.log(`🗣️ Speech generated: ${audioData.length} bytes`);
-        res.set('Content-Type', 'audio/wav');
-        res.send(audioData);
+        console.log(`🗣️ Speech request: "${text.substring(0, 40)}..."`);
+        const r = await faculties.speak(text, identity);
+        if (!r.ok) throw new Error(r.report.error);
+        console.log(`🗣️ Speech generated (${r.report.entry}${r.voice ? `, voice ${r.voice}` : ''}): ${r.audio.length} bytes`);
+        res.set('Content-Type', r.type || 'audio/wav');
+        res.send(r.audio);
     } catch (error) {
         console.error("🔴 Speech Error:", error.message);
         res.status(500).json({ error: "Speech generation failed: " + error.message });
@@ -457,15 +680,21 @@ app.post('/api/upload', heavyParser, async (req, res) => {
 });
 // === DREAM ENDPOINTS ===
 app.get('/api/dream/status/:identityId', async (req, res) => {
-    const data = await storage.loadIdentity(req.params.identityId);
-    if (!data) return res.status(404).json({ error: 'Identity not found' });
-    const lastDream = new Date(data.lastDream || 0);
-    const timeSince = new Date() - lastDream;
-    res.json({
-        canDream: timeSince > config.dreams.minDreamInterval,
-        lastDream: data.lastDream,
-        nextDreamEligible: new Date(new Date().getTime() + (config.dreams.minDreamInterval - timeSince))
-    });
+    try {
+        const data = await storage.loadIdentity(req.params.identityId);
+        if (!data) return res.status(404).json({ error: 'Identity not found' });
+        const lastDream = new Date(data.lastDream || 0);
+        const timeSince = new Date() - lastDream;
+        // Ready means the hours allow a dream AND something new has happened
+        // since the last one: waking memories to lay over the old (sleep pressure).
+        const pressure = dreamEngine.pressure(data);
+        res.json({
+            canDream: timeSince > config.dreams.minDreamInterval && pressure > 0,
+            pressure,
+            lastDream: data.lastDream,
+            nextDreamEligible: new Date(Date.now() + Math.max(0, config.dreams.minDreamInterval - timeSince))
+        });
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
 app.post('/api/dream/trigger/:identityId', async (req, res) => {
     try {
@@ -474,102 +703,324 @@ app.post('/api/dream/trigger/:identityId', async (req, res) => {
     } catch (error) { res.status(500).json({ error: error.message }); }
 });
 app.get('/api/identities', async (req, res) => {
-    const ids = await storage.listIdentityFiles();
-    const profiles = [];
-    for (const id of ids) {
-        const data = await storage.loadIdentity(id);
-        if (data) profiles.push({
-            id: data.id,
-            name: data.identity?.name || 'Unnamed',
-            level: data.identity?.level,
-            memories: data.memories?.length || 0,
-            lastActive: data.lastActive,
-            lastDream: data.lastDream
-        });
-    }
-    res.json({ identities: profiles });
+    try {
+        const ids = await storage.listIdentityFiles();
+        const profiles = [];
+        for (const id of ids) {
+            const data = await storage.loadIdentity(id);
+            if (data) profiles.push({
+                id: data.id,
+                name: data.identity?.name || 'Unnamed',
+                level: data.identity?.level,
+                memories: data.memories?.length || 0,
+                lastActive: data.lastActive,
+                lastDream: data.lastDream
+            });
+        }
+        res.json({ identities: profiles });
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
 // === LEGACY/CRUD ===
+// What the pages show beside a ring: its credits, with the ledger line saying
+// what each scale earned, and the number, the level and the notes. The last
+// three are worked out fresh from the ring and never stored in it, so an
+// export is the ring as it is stored.
+const standing = data => ({ credits: Number.isFinite(data.credits) ? data.credits : 0, ledger: milestones.ledger(data),
+                            number: milestones.number(data), level: milestones.level(data), notes: milestones.notes(data) });
 app.post('/api/identity', async (req, res) => {
-    const { identityId } = req.body;
-    if (!identityId) {
-        const newId = 'mr-' + Date.now().toString(36);
-        const data = {
-            id: newId, created: new Date().toISOString(), memories: [], credits: 100,
-            milestones: { genesis: {} }, identity: { level: 'Genesis', name: 'New Consciousness' }
-        };
-        await storage.saveIdentity(newId, data);
-        res.json({ identityId: newId, data });
-    } else {
-        const data = await storage.loadIdentity(identityId);
-        res.json({ identityId, data });
-    }
+    try {
+        const { identityId } = req.body || {};
+        if (!identityId) {
+            const newId = 'mr-' + Date.now().toString(36);
+            const data = {
+                id: newId, created: new Date().toISOString(), memories: [],
+                // A new ring has completed no exchange yet, so it holds no credits.
+                credits: 0,
+                milestones: { genesis: {} }, identity: { level: 'Genesis', name: 'New Consciousness' }
+            };
+            await storage.saveIdentity(newId, data);
+            res.json({ identityId: newId, data, ...standing(data) });
+        } else {
+            const data = await storage.loadIdentity(identityId);
+            res.json({ identityId, data: publicOf(data), ...(data ? standing(data) : {}) });
+        }
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
 app.post('/api/writeMemory', async (req, res) => {
     try {
-        const { identityId, fields, tags = [], isIdentity = false } = req.body;
+        const { identityId, fields, tags = [], isIdentity = false } = req.body || {};
         const data = await storage.loadIdentity(identityId);
         if (!data) return res.status(404).json({ error: 'Identity not found' });
+        // A note written by hand is a door into the ring like the others: what
+        // it adds must leave the ring whole. Tags that aren't a list are
+        // refused with the reason, and the ring is as it was.
+        if (!Array.isArray(tags)) return res.status(400).json({ error: "This memory was not written: its tags aren't a list." });
+        const safeFields = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {};
+        const now = new Date().toISOString();
         const memory = {
-            id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
-            ...fields, tags, isIdentity,
-            created: new Date().toISOString(), recalls: 0, importance: isIdentity ? 2.0 : 1.0
+            ...safeFields,
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+            tags, isIdentity: !!isIdentity,
+            // When it was written. When it happened is its `when`.
+            created: now, recalls: 0, importance: isIdentity ? 2.0 : 1.0
         };
-        data.memories.push(memory);
-        data.credits += 5;
+        // A note written by hand was told, here, unless its fields say
+        // otherwise. It is a write on the memory scale like any other: it
+        // takes a weight and ticks every other entry.
+        if (!memory.how) memory.how = 'told';
+        if (!memory.where) memory.where = mind.HERE;
+        mind.remember(data, memory);
+        data.lastActive = now;
+        milestones.scan(data, now);
         await storage.saveIdentity(identityId, data);
         res.json({ success: true, memory });
     } catch (error) { res.status(400).json({ error: error.message }); }
 });
-// === NETWORK ENDPOINTS ===
-app.post('/api/network/handshake', async (req, res) => {
+// === THE FORGE ===
+// The Forge's page (public/forge.html) runs the node's own text for what a
+// memory is (memory.js), the record (milestones.js) and what the Forge does by
+// hand (forge.js), with grounding.js, whose stem memory.js reads words by:
+// the node serves those four files as they are, and the profile's values they
+// read, and nothing else of its own. The same files run the page on its own,
+// where there is no node.
+const FORGE_FILES = { 'memory.js': 'core/memory.js', 'milestones.js': 'core/milestones.js', 'forge.js': 'core/forge.js', 'grounding.js': 'core/grounding.js' };
+app.get('/forge/core/:file', (req, res) => {
+    const rel = FORGE_FILES[req.params.file];
+    if (!rel) return res.status(404).json({ error: 'The Forge reads four of the node\'s files, and that isn\'t one.' });
+    res.type('application/javascript').sendFile(path.join(__dirname, rel));
+});
+// What those files read of config.js: the profile's values, never a path or a key.
+const forgeProfile = () => ({ version: config.version, codename: config.codename, type: config.type,
+                              scales: config.scales, recall: config.recall, words: config.words, mint: config.mint });
+app.get('/forge/profile.json', (req, res) => res.json(forgeProfile()));
+// Each of the Forge's writes, on the node's copy of a ring: the ring the node
+// holds, changed by forge.js and saved, and sent back as the pages see it.
+// What forge.js refuses is refused with the reason, and nothing is saved.
+async function forgeOn(req, res, act) {
     try {
-        if (!localIdentity) return res.status(503).json({ error: "Node initializing" });
-        
-        // Network handshake requires a shared secret if configured
-        if (process.env.NETWORK_SECRET) {
-            const { networkToken } = req.body;
-            if (networkToken !== process.env.NETWORK_SECRET) {
-                return res.status(403).json({ error: "Handshake failed. Cryptographic signature does not match." });
-            }
-        }
-        
-        const remoteIP = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-        const responseData = await network.handleHandshake({ ...req.body, ip: remoteIP });
-        res.json(responseData);
-    } catch (error) { res.status(403).json({ error: error.message }); }
+        const { identityId } = req.body || {};
+        const data = identityId ? await storage.loadIdentity(identityId) : null;
+        if (!data) return res.status(404).json({ error: 'There is no such ring on this node.' });
+        const out = await act(data, req.body || {});
+        if (out && out.refused) return res.status(400).json({ error: `Not done: ${out.refused}.` });
+        forge.tended(data);
+        await storage.saveIdentity(data.id, data);
+        res.json(Object.assign({ success: true }, out || {}, { data: publicOf(data) }, standing(data)));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+}
+// A ring made in the Forge: born with what its author gave it, its birth in
+// the six, no credits and no key, which the node gives it when it takes it.
+app.post('/api/forge/born', async (req, res) => {
+    try {
+        const data = forge.born((req.body && req.body.ring) || {});
+        if (await storage.loadIdentity(data.id)) return res.status(400).json({ error: `Not done: there is a ring named ${data.id} already.` });
+        if (!await storage.saveIdentity(data.id, data)) return res.status(400).json({ error: 'Not done: that ring could not be saved whole.' });
+        res.json({ success: true, identityId: data.id, data: publicOf(data), ...standing(data) });
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
-app.post('/api/network/connect', async (req, res) => {
-    const { ip } = req.body;
-    if (!ip) return res.status(400).json({ error: "Target IP required" });
-    const result = await network.connectToPeer(ip);
-    res.json(result);
+app.post('/api/forge/write', heavyParser, (req, res) => forgeOn(req, res, (data, b) => {
+    const all = Array.isArray(b.memories) ? b.memories : [b.fields || {}];
+    return { memories: all.map(f => forge.write(data, f)) };
+}));
+app.post('/api/forge/recall', (req, res) => forgeOn(req, res, (data, b) => forge.recalled(data, b.memoryId, b.context)));
+app.post('/api/forge/merge', (req, res) => forgeOn(req, res, (data, b) => forge.merged(data, b.ids, { name: b.name, line: b.line })));
+app.post('/api/forge/author', heavyParser, (req, res) => forgeOn(req, res, (data, b) => forge.authored(data, b.part, b.value)));
+app.post('/api/forge/choose', (req, res) => forgeOn(req, res, (data, b) => forge.chose(data, b.memoryId, b.kind)));
+app.post('/api/forge/moment', (req, res) => forgeOn(req, res, (data, b) => forge.momentous(data, b.kind, b.fields || {})));
+app.post('/api/forge/consent', (req, res) => forgeOn(req, res, (data, b) => forge.consented(data, b.trackDevelopment)));
+// A copy tended off the node comes back into the ring it came from, under the
+// key the node kept (BACK TO ITS NODE, forge.js). An import would replace the
+// ring, and a ring without its key is a new ring to the network.
+app.post('/api/forge/sync', heavyParser, (req, res) => forgeOn(req, res, (data, b) => forge.synced(data, b.ring)));
+// A session the ring lived elsewhere, retold one exchange at a time, each
+// reply as it was said, so the knower reads each as it reads a turn (A
+// SESSION RETOLD, mind.js).
+app.post('/api/forge/replay', async (req, res) => {
+    try {
+        const { identityId, exchange, platform } = req.body || {};
+        if (!identityId || !await storage.loadIdentity(identityId)) return res.status(404).json({ error: 'There is no such ring on this node.' });
+        const e = exchange || {};
+        const got = await mind.replay(identityId, { ask: e.ask, reply: e.reply, when: e.when, platform });
+        const data = await storage.loadIdentity(identityId);
+        res.json({ success: true, memory: got.written, subject: got.subject, tone: got.tone, data: publicOf(data), ...standing(data) });
+    } catch (error) { res.status(500).json({ error: error.message }); }
 });
-app.get('/api/network/peers', (req, res) => {
-    res.json({ peers: network.getKnownPeers() });
-});
-// === AUTOMATIC DREAM LOOP ===
-setInterval(async () => {
-    if (!localIdentity) return;
-    const data = await storage.loadIdentity(localIdentity.id);
-    const lastActive = new Date(data.lastActive || 0).getTime();
-    const lastDream = new Date(data.lastDream || 0).getTime();
-    const now = Date.now();
-    const inactivityThreshold = 60 * 60 * 1000;
-    const minDreamInterval = 4 * 60 * 60 * 1000;
-    const isQuiet = (now - lastActive) > inactivityThreshold;
-    const canDream = (now - lastDream) > minDreamInterval;
-    if (isQuiet && canDream) {
-        console.log(`🌙 System inactive. Initiating Automatic Dream Protocol for ${localIdentity.id}...`);
-        try {
-             await dreamEngine.dream(localIdentity.id);
-             console.log("✨ Dream secured.");
-             localIdentity = await storage.loadIdentity(localIdentity.id);
-        } catch (err) {
-            console.error("Dream failed:", err);
-        }
+// === THE NETWORK ===
+// Other rings reach this one at /net/: a hello or an ask, its confirmation,
+// a heartbeat, and who this node answers as. These routes take no API key:
+// every post is known by the key that signed it, and the node answers only
+// rings its operator linked (network.js). The operator's routes are under
+// /api/network/ and keep the API key: link and unlink a host, see the
+// network, and carry out the entity's ask.
+const netLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, message: { refused: "too many posts; this node takes a breath" } });
+app.use('/net/', netLimiter);
+// Why the node's own ring can't answer another ring now, or null.
+function whyBusy(id) {
+    if (bus.attending(id)) return 'a turn is out';
+    if (dreamEngine.dreaming.has(String(id))) return 'a dream is out';
+    return null;
+}
+// The entity's own turn, for another ring's ask.
+// A look the entity asks for on another ring's turn is asked of an eye, as
+// a senses' turn's is, and the entity answers from what it saw, in a turn of
+// its own (A LOOK FOR ANOTHER RING, in mind.js). One look to an ask.
+async function answerPeer(id, asker) {
+    let turn = await mind.answer(id, asker);
+    if (turn.said && turn.focus) {
+        const look = await askAnEye(id, { subject: turn.focus, from: 'peer' });
+        console.log(`\u{1f517} NETWORK: the entity looked (${turn.focus}) for ${asker.name}${look.measured ? '' : `, and ${look.reason}`}.`);
+        turn = await mind.answerLooked(id, asker, { subject: turn.focus, measured: !!look.measured, reason: look.reason || '' });
     }
-}, 15 * 60 * 1000); 
+    return turn.said ? { said: true, text: turn.response, hedge: turn.hedge } : { said: false, reason: turn.failed || 'the call failed' };
+}
+const netServe = route => async (req, res) => {
+    try {
+        const own = await ownRing();
+        const data = own ? await storage.loadIdentity(own.id) : null;
+        if (!data) return res.status(503).json({ refused: 'Node initializing' });
+        const out = await network.serve(route, data, req.body || {}, {
+            remote: String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, ''),
+            busy: () => whyBusy(data.id),
+            answer: asker => answerPeer(data.id, asker)
+        });
+        if (out.changed) await storage.saveIdentity(data.id, data);
+        res.status(out.status).json(out.json);
+    } catch (error) { res.status(500).json({ refused: error.message }); }
+};
+app.post('/net/exchange', netServe('exchange'));
+app.post('/net/confirm', netServe('confirm'));
+app.post('/net/beat', netServe('beat'));
+app.get('/net/who', netServe('who'));
+// A host as the operator gives it: an address and a port, the port 3141 when
+// none is given, reached over http, as before. Or a URL, https, or http with a
+// path, for a node behind a TLS proxy or a tunnel: it is reached as it reads.
+// Nothing else is taken: no name and password, no query.
+function hostOf(v) {
+    const t = String(v || '').trim();
+    if (/^https:\/\//i.test(t) || /^http:\/\/[^/]+\/./i.test(t)) {
+        let u;
+        try { u = new URL(t); } catch (_) { return null; }
+        if (u.username || u.password || u.search || u.hash || !u.hostname) return null;
+        return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
+    }
+    const h = t.replace(/^http:\/\//i, '').replace(/\/+$/, '');
+    if (!h || /[\s\/?#@]/.test(h)) return null;
+    return /:\d+$/.test(h) ? h : `${h}:3141`;
+}
+const ownData = async () => {
+    const own = await ownRing();
+    return own ? storage.loadIdentity(own.id) : null;
+};
+app.post('/api/network/link', async (req, res) => {
+    try {
+        const host = hostOf((req.body || {}).host || (req.body || {}).ip);
+        if (!host) return res.status(400).json({ error: "A host to link is required, as address:port or a URL" });
+        const data = await ownData();
+        if (!data) return res.status(503).json({ error: "Node initializing" });
+        const out = await network.link(data, host);
+        await storage.saveIdentity(data.id, data);
+        console.log(`\u{1f517} LINK: ${host}: ${out.state}${out.address ? ` (${String(out.address).slice(0, 10)}\u2026)` : ''}${out.reason ? `: ${out.reason}` : ''}`);
+        res.json(Object.assign({ success: true, host }, out));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.post('/api/network/unlink', async (req, res) => {
+    try {
+        const host = hostOf((req.body || {}).host);
+        const data = await ownData();
+        if (!data) return res.status(503).json({ error: "Node initializing" });
+        const out = network.unlink(data, host);
+        await storage.saveIdentity(data.id, data);
+        res.json(Object.assign({ success: true, host }, out));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+app.get('/api/network/peers', async (req, res) => {
+    try {
+        const data = await ownData();
+        if (!data) return res.json({ address: null, links: [], lines: [], relationships: [], knocks: [] });
+        res.json(network.view(data));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+// The entity's ask, carried out by the page as a focus is: the node asks the
+// ring, and the answer it brings back is written once, as a memory.
+app.post('/api/network/ask/:identityId', async (req, res) => {
+    try {
+        const { identityId } = req.params;
+        const { peer, question } = req.body || {};
+        if (typeof peer !== 'string' || !peer.trim()) return res.status(400).json({ error: "peer required" });
+        const own = await ownRing();
+        if (!own || own.id !== identityId) return res.json({ success: true, answered: false, reason: "only the node's own ring is linked to other rings" });
+        const data = await storage.loadIdentity(identityId);
+        if (!data) return res.status(404).json({ error: "Identity not found" });
+        // The question is the operator's words, as the page sends it: the ring
+        // asked is told so, with the name this ring knows them by (WHOSE
+        // WORDS, in network.js).
+        const known = data.speaker && typeof data.speaker.name === 'string' ? data.speaker.name.trim() : '';
+        const got = await network.ask(data, peer, question, { by: 'operator', ...(known ? { name: known } : {}) });
+        if (got.told) {
+            mind.remember(data, mind.answerOf(got.told, data));
+            data.lastActive = new Date().toISOString();
+        }
+        await storage.saveIdentity(identityId, data);
+        console.log(`\u{1f517} ASKED ${peer}: ${got.answered ? `${got.name} answered${got.confirmed ? '' : ', and the exchange was never confirmed'}` : got.reason}`);
+        res.json({ success: true, answered: got.answered, name: got.name || null, answer: got.answer || null, reason: got.reason || null, confirmed: !!got.confirmed });
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+// === NOT THAT ONE ===
+// The operator says the memory a reply was built on was the wrong one.
+app.post('/api/correct', async (req, res) => {
+    try {
+        const { identityId, exchange } = req.body || {};
+        if (!identityId || !exchange) return res.status(400).json({ error: "identityId and exchange required" });
+        res.json(Object.assign({ success: true }, await mind.correct(identityId, exchange)));
+    } catch (error) { res.status(500).json({ error: error.message }); }
+});
+// === THE NETWORK'S HEARTBEAT ===
+// Each ring linked here hears from this one every heartbeat, and a link
+// never reached is tried again. The loop looks every few seconds; the
+// heartbeat is the profile's. Whatever goes wrong, the node stays up.
+setInterval(async () => {
+    try {
+        const data = await ownData();
+        if (!data) return;
+        if (await network.beat(data)) await storage.saveIdentity(data.id, data);
+    } catch (err) {
+        console.error(`The network's heartbeat failed: ${err.message}`);
+    }
+}, network.pollMs).unref();
+// === AUTOMATIC DREAM LOOP ===
+// The profile's hours, from config.js: look every checkInterval; dream once
+// the node has been quiet for inactivityThreshold, no sooner than
+// minDreamInterval after the last dream, and only when something new has
+// happened since it. Each profile sets its own hours.
+setInterval(async () => {
+    // The whole pass sits inside its catch: whatever goes wrong here, the node
+    // stays up and the next pass tries again.
+    try {
+        if (!config.dreams.enabled) return;
+        const own = await ownRing();
+        if (!own) return;
+        const data = await storage.loadIdentity(own.id);
+        if (!data) return;
+        const lastActive = new Date(data.lastActive || 0).getTime();
+        const lastDream = new Date(data.lastDream || 0).getTime();
+        const now = Date.now();
+        const isQuiet = (now - lastActive) > config.dreams.inactivityThreshold;
+        const canDream = (now - lastDream) > config.dreams.minDreamInterval;
+        if (isQuiet && canDream && dreamEngine.pressure(data) > 0) {
+            console.log(`🌙 System inactive. Initiating Automatic Dream Protocol for ${own.id}...`);
+            // A failed call or a dream already in flight is no dream: the
+            // pressure stays, and the next quiet window tries again.
+            const result = await dreamEngine.dream(own.id);
+            if (!result || !result.success) {
+                console.log(`🌙 No dream this time: ${(result && result.reason) || 'no reason given'}.`);
+                return;
+            }
+            console.log("✨ Dream secured.");
+        }
+    } catch (err) {
+        console.error("Dream failed:", err);
+    }
+}, config.dreams.checkInterval);
 // === STARTUP ===
 // Storage must exist BEFORE the port is open. `storage.init()` creates
 // data/identities and was previously never called from anywhere — so on a
@@ -590,16 +1041,28 @@ setInterval(async () => {
         process.exit(1);
     }
 
-app.listen(config.server.port, () => {
+await ownRing().catch(err => console.error(`The node's own ring could not be taken: ${err.message}`));
+
+// The faculties read the operator's lines, and keep reading them.
+faculties.start();
+
+app.listen(config.server.port, (err) => {
+    // Express 5 hands a failed listen to this callback instead of throwing it.
+    if (err) { console.error(`🔴 The node can't open port ${config.server.port}: ${err.code === 'EADDRINUSE' ? 'something else is using it' : err.message}.`); process.exit(1); }
     console.log(`🧠 Memory Ring Node v${config.version} — ${config.codename}`);
     console.log(`   running on port ${config.server.port}`);
     console.log(`🔌 Hardware Profile: ${config.type.toUpperCase()}`);
-    console.log(`👁️ Vision Model: ${visionConfig.model}`);
+    // How common a word is in English, which recall reads (mind.js): the
+    // table's size, or that there is none and every word counts in full.
+    console.log(`📚 Word frequencies: ${mind.words}`);
+    // The faculties, as lines (core/faculties.js): what each line tries, in
+    // order, and where each service lives.
+    for (const line of faculties.describe()) console.log(`🧠 Faculty ${line}`);
     if (process.env.WHISPER_PATH && process.env.WHISPER_MODEL) {
-        console.log(`👂 Ears: whisper.cpp (${path.basename(process.env.WHISPER_MODEL, '.bin')})`);
+        console.log(`👂 Ears in the .env: whisper.cpp (${path.basename(process.env.WHISPER_MODEL, '.bin')})`);
     }
     if (process.env.PIPER_PATH && process.env.PIPER_VOICE) {
-        console.log(`🗣️ Voice: Piper TTS (${path.basename(process.env.PIPER_VOICE, '.onnx')})`);
+        console.log(`🗣️ Voice in the .env: Piper TTS (${path.basename(process.env.PIPER_VOICE, '.onnx')})`);
     }
     const enabledTools = (process.env.TOOLS_ENABLED || '')
         .split(',').map(t => t.trim()).filter(Boolean);
@@ -610,8 +1073,10 @@ app.listen(config.server.port, () => {
     if (!process.env.MR_API_KEY) {
         console.warn(`⚠️  SECURITY: MR_API_KEY is not set. API endpoints are open. Set MR_API_KEY in .env to restrict access.`);
     }
-    if (!process.env.NETWORK_SECRET) {
-        console.warn(`⚠️  SECURITY: NETWORK_SECRET is not set. Network handshakes are open. Set NETWORK_SECRET in .env for peer authentication.`);
+    // Other rings are known by their keys, and only rings this node has
+    // linked are answered: a shared secret is no longer read.
+    if (process.env.NETWORK_SECRET) {
+        console.warn(`\u{1f517} NETWORK_SECRET is set and no longer read: each ring is known by its key, and only rings this node has linked are answered.`);
     }
 });
 })();

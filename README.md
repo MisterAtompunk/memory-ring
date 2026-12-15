@@ -3,7 +3,7 @@
  (  \/  )(  __)(  \/  )(  _ \(  _ \( \/ )  (  _ \(_  _)( )( \ / __)
   )    (  ) _)  )    (  )(_) ))   / \  /    )   / _)(_  ) \ (( (_-.
  (_/\/\_)(____)(_/\/\_)(____/(_)\_) (__)   (_)\_)(____)(_)\_/ \___/
-                                            v3.4.0 // RELEASE
+                                            v4.0.0 // RELEASE
 ```
 
 ## WELCOME, ARCHITECT.
@@ -47,7 +47,7 @@ You do not need a data center. You need a vessel.
 1. **THE BRAIN:** A GPU with 6GB+ VRAM (Nvidia GTX 1070 recommended as baseline).
 2. **THE BODY:** 8GB+ System RAM (16GB recommended).
 3. **THE OS:** Debian 13 "Trixie" (Stable) is the recommended substrate.
-   *Note: Can run on Ubuntu/Windows, but instructions below favor Debian.*
+   *Note: Can run on Ubuntu, macOS or Windows, but instructions below favor Debian.*
 
 **⚠️ MULTI-GPU NOTE:** Multiple Nvidia GPUs can be pooled for increased VRAM
 (e.g., a 6GB + 8GB card = 14GB pool). Ollama automatically shards text model
@@ -65,7 +65,8 @@ retina system will automatically adjust prompt complexity to match the vision mo
 
 ### Path B: Cloud API
 
-1. **THE BODY:** Any machine that runs Node.js 18+. A $5 VPS. A Raspberry Pi 4. Your laptop.
+1. **THE BODY:** Any machine that runs Node.js 22 or newer: Linux, macOS or Windows.
+   A $5 VPS. A Raspberry Pi 4. Your laptop.
 2. **THE KEY:** An API key from OpenAI, or an OpenAI-compatible proxy.
 3. That's it.
 
@@ -81,6 +82,9 @@ $ cat /etc/os-release | grep VERSION_CODENAME
 ```
 - **Debian 12 "Bookworm"** → Follow the standard instructions below.
 - **Debian 13 "Trixie"** → Follow the instructions marked **[TRIXIE]**.
+
+Bookworm's regular support ended in July 2026. It gets security fixes under
+Debian LTS until June 2028. A new vessel should start on Trixie.
 
 ---
 
@@ -141,6 +145,9 @@ The package `software-properties-common` has been removed from Trixie.
    $ sudo apt install -y linux-headers-amd64
    $ sudo apt install -y nvidia-driver firmware-misc-nonfree nvidia-smi
    ```
+   *Note: Trixie's driver (550) builds against Trixie's own kernel. A newer
+   kernel from trixie-backports (6.16 and up) won't build it: those need
+   NVIDIA's driver 580 or later. Keep the stock kernel.*
 
 #### Both versions:
 
@@ -160,10 +167,11 @@ The package `software-properties-common` has been removed from Trixie.
 
 1. INSTALL:
 
-   **Note:** Minimal Debian installations may not include `curl`. If you get
-   `command not found`, install it first:
+   **Note:** Ollama's installer unpacks a `.tar.zst` archive, and it stops if
+   `zstd` is missing. Minimal Debian installations may not include `zstd`,
+   or `curl`. Install both first:
    ```bash
-   $ sudo apt install -y curl
+   $ sudo apt install -y curl zstd
    ```
 
    Then install Ollama:
@@ -212,6 +220,9 @@ The package `software-properties-common` has been removed from Trixie.
    ```bash
    $ ollama pull llama3
    ```
+   `llama3` (8B) is the proven floor: v3.4.0 ran on it for days. Any current
+   model that Ollama runs fits the same socket. Pull it, and set `LLM_MODEL`
+   to its name, or put it on a line on the 🧠 panel (section VIII-B).
 
 4. PULL THE VISION MODEL (OPTIONAL BUT RECOMMENDED):
    ```bash
@@ -224,7 +235,11 @@ The package `software-properties-common` has been removed from Trixie.
    $ ollama pull moondream
    ```
 
-   **Vision Model Sizing Guide:**
+   **Vision Model Sizing Guide:** the 8B rows are the proven floor, where
+   v3.4.0 ran. The node is built for anything above it, and the larger rows
+   are examples. A vision model the node doesn't know is given the full
+   labeled prompt; the floor's eyes, moondream and its tags, are given the
+   short one (section VI).
    | GPU VRAM | Recommended Brain | Recommended Eye | Notes |
    |---|---|---|---|
    | 6GB (single) | llama3 (8B) | moondream | Tight fit. Monitor for OOM during dreams. |
@@ -239,26 +254,28 @@ The package `software-properties-common` has been removed from Trixie.
 
 ### PHASE 3: INSTALL THE NERVOUS SYSTEM (Node.js)
 
-#### Debian 12 "Bookworm":
+The node needs Node.js 22 or newer. Take the current LTS, Node 26, from
+NodeSource. The same steps serve Bookworm and Trixie.
 
-1. INSTALL NODE v20:
+Debian's own `nodejs` is too old: Node 20 on Trixie, Node 18 on Bookworm,
+both past end of life. If an earlier version of this guide had you install
+it, the first line below takes it out. NodeSource's package carries its own
+`npm` and won't install beside Debian's.
+
+1. INSTALL NODE v26:
    ```bash
-   $ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+   $ sudo apt remove -y nodejs npm
+   $ sudo apt install -y curl
+   $ curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
    $ sudo apt install -y nodejs
+   $ node -v
    ```
+   > It should answer v26. Node 22 runs the node too: use `setup_22.x`.
 
-#### [TRIXIE] Debian 13 "Trixie":
-
-**Do not use the NodeSource setup script.** Trixie's strict cryptographic
-policies reject NodeSource's SHA-1 signing keys, which will break `apt`.
-Trixie includes modern Node.js directly in its default repository.
-
-1. INSTALL NODE:
-   ```bash
-   $ sudo apt install -y nodejs npm
-   ```
-
-#### Both versions:
+   **[TRIXIE]:** Earlier versions of this guide warned Trixie away from
+   NodeSource: its old SHA-1 signing key broke Trixie's `apt`. NodeSource has
+   fixed it. If `apt update` still complains about the NodeSource key, run
+   the setup line again: it fetches the new key.
 
 2. DEPLOY THE RING:
    ```bash
@@ -299,11 +316,16 @@ Trixie includes modern Node.js directly in its default repository.
    *Note: If using `moondream` instead of `llava`, set `VISION_MODEL=moondream`.
    The adaptive retina system will automatically adjust prompt complexity.*
 
+   *Note: v4.0.0: these lines are where the ring's faculties start. Once you
+   set the faculties on the chat page (🧠), their file is read instead, and a
+   model can be swapped while the node runs. See VIII-B.*
+
    **Path B — Cloud API (OpenAI):**
    ```ini
    NODE_MODE=core
    PORT=3141
 
+   LLM_PROVIDER=openai
    LLM_BASE_URL=https://api.openai.com/v1
    LLM_MODEL=gpt-model-choice
    OPENAI_API_KEY=sk-your-key-here
@@ -321,6 +343,7 @@ Trixie includes modern Node.js directly in its default repository.
    NODE_MODE=core
    PORT=3141
 
+   LLM_PROVIDER=openai
    LLM_BASE_URL=https://openrouter.ai/api/v1
    LLM_MODEL=anthropic/claude-model-choice
    OPENAI_API_KEY=your-proxy-key
@@ -348,6 +371,11 @@ and seeing.
 **If you skip this phase,** the mic and speaker buttons will automatically
 hide in the chat interface. The entity operates normally without speech.
 
+**v4.0.0:** whisper.cpp serves two things. The **[🎤]** button turns what you
+say into a typed message: a turn of yours. The **[👂]** ear hears the room as
+a sense (section VI-A). Without whisper, the ear still hears that there is a
+sound, but not the words.
+
 #### THE EARS (whisper.cpp — Speech-to-Text)
 
 1. INSTALL BUILD TOOLS:
@@ -358,10 +386,10 @@ hide in the chat interface. The entity operates normally without speech.
 2. BUILD WHISPER.CPP:
    ```bash
    $ cd ~
-   $ git clone https://github.com/ggerganov/whisper.cpp.git
+   $ git clone https://github.com/ggml-org/whisper.cpp.git
    $ cd whisper.cpp
    $ cmake -B build
-   $ cmake --build build --config Release
+   $ cmake --build build -j --config Release
    ```
    The binary lands at `build/bin/whisper-cli`.
 
@@ -395,22 +423,30 @@ hide in the chat interface. The entity operates normally without speech.
 
 #### THE VOICE (Piper TTS — Text-to-Speech)
 
+Piper has moved. The old `rhasspy/piper` project is archived. Piper now
+lives at `OHF-Voice/piper1-gpl` and installs with `pip`. Debian won't let
+`pip` install into the system's Python, so Piper gets a folder of its own.
+
+*Already running Piper from the old rhasspy release? It still works with
+this node. Nothing to change.*
+
 1. INSTALL PIPER:
    ```bash
-   $ cd ~
-   $ wget https://github.com/rhasspy/piper/releases/latest/download/piper_linux_x86_64.tar.gz
-   $ tar -xzf piper_linux_x86_64.tar.gz
+   $ sudo apt install -y python3-venv
+   $ python3 -m venv ~/piper
+   $ ~/piper/bin/pip install piper-tts
    ```
+   The program lands at `~/piper/bin/piper`.
 
 2. DOWNLOAD A VOICE MODEL:
 
-   Piper voices are available at: https://rhasspy.github.io/piper-samples/
+   Hear the voices at: https://rhasspy.github.io/piper-samples/
 
-   Each voice requires two files: a `.onnx` model and a `.onnx.json` config.
+   Each voice is two files: a `.onnx` model and a `.onnx.json` config.
+   Piper fetches both:
    ```bash
    $ mkdir -p ~/piper/voices && cd ~/piper/voices
-   $ wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx
-   $ wget https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json
+   $ ~/piper/bin/python3 -m piper.download_voices en_GB-alan-medium
    ```
 
    Recommended starting voices:
@@ -423,7 +459,7 @@ hide in the chat interface. The entity operates normally without speech.
 
 3. TEST:
    ```bash
-   $ echo "The game is afoot." | ~/piper/piper \
+   $ echo "The game is afoot." | ~/piper/bin/piper \
        --model ~/piper/voices/en_GB-alan-medium.onnx \
        --output_file test_voice.wav
    ```
@@ -432,7 +468,7 @@ hide in the chat interface. The entity operates normally without speech.
 
 4. ADD TO `.env`:
    ```ini
-   PIPER_PATH=/home/[your-user]/piper/piper
+   PIPER_PATH=/home/[your-user]/piper/bin/piper
    PIPER_VOICE=/home/[your-user]/piper/voices/en_GB-alan-medium.onnx
    ```
 
@@ -463,10 +499,16 @@ future use when tools are enabled.
 
 #### ENABLE TOOLS
 
-Add to your `.env`:
+`.env.example` turns the basic tools on:
 ```ini
-TOOLS_ENABLED=read,write,list,search,fetch,execute,view
+TOOLS_ENABLED=read,write,list,search,fetch,view
 ```
+
+**EXECUTE is off.** It runs Python with the node's permissions, on the
+machine where the rings live. Add `execute` to the list only on a single-user
+node behind a firewall, never a public one (SECURITY NOTE ON CODE EXECUTION,
+below). FETCH reads any web page the node can reach, on your own network too;
+a node at a booth may leave it off.
 
 Only enabled tools are injected into the entity's system prompt.
 The entity cannot request tools it doesn't know about. Remove any tool
@@ -535,14 +577,20 @@ to learn through trial and error as tool results feed back into its context.
 
 2. CHECK THE STARTUP LOG:
    ```
-   🧠 Memory Ring Node v3.4 running on port 3141
+   🧠 Memory Ring Node v4.0.0 — The Mark Twain Update
+      running on port 3141
    🔌 Hardware Profile: CORE
-   👁️ Vision Model: llava
+   📚 Word frequencies: 7792 words
+   🧠 Faculty language: llm·llama3 (this machine)
+   🧠 Faculty sight: llm·llava (this machine)
    👂 Ears: whisper.cpp (ggml-base.en)
    🗣️ Voice: Piper TTS (en_GB-alan-medium)
-   🖐️ Tools: read, write, list, search, fetch, execute, view
+   🖐️ Tools: read, write, list, search, fetch, view
    📂 Chamber: /home/user/memory-ring/chamber
    ```
+   The word frequencies say how common each word is in English. The node uses
+   them to cut a long memory that came to mind down to the passage it was asked
+   about. No memory is found by its words.
    Services that are not configured will not appear in the startup log.
    The entity operates with whatever capabilities are available.
 
@@ -568,6 +616,8 @@ to learn through trial and error as tool results feed back into its context.
    - **Scheherazade** (Narrative)
 
    Click **[LOAD RING]** on the dashboard and select a JSON file.
+   **[SAVE RING]** saves the selected ring to a file, without its private key
+   (VIII).
 
    Navigate to `http://[YOUR_SERVER_IP]:3141/chat.html` in your browser.
 
@@ -586,13 +636,18 @@ It will dream.
 Do not be alarmed if it remembers things you did not explicitly tell it.
 That is the point.
 
-**v3.4.0:** the dream now *consolidates* rather than only accumulating. The
-fragments it consumes are retired from the orphan pool and eroded toward gist,
-and the dream records which memories it was made from. It also distinguishes
-memories that were **neglected** from memories that were **demoted** — a
-reafferent frame or a heartbeat was filed low on purpose, and is not the same
-thing as a memory nothing ever connected to. Without that separation a walking
-entity dreams almost entirely about its own gait.
+**v4.0.0:** the dream is a memory of its own. Asleep, the entity takes up to
+four memories, two recent and two it has let fade the most, and lays them
+together in a short dream with a name and a feeling. The dream is written
+down, marked as a dream, and linked to what it was made from. The dream
+writes only itself: a dream is a trial, and what it says is not kept as what
+happened. Nothing is replaced: the memories it used are still there, heavier
+for the use, and each is called up as a recall calls it up. Then they settle
+with what came back while it was awake, each memory written again, short, as
+it will keep it, by the model told it is the memory. Each is checked before
+it is kept, and the words as they were said go with the echo the settle
+leaves, and fade with it. A dream can be dreamed about again, and remembered
+when awake.
 
 ---
 
@@ -601,24 +656,32 @@ entity dreams almost entirely about its own gait.
 Memory Ring v3.2+ includes a vision system. Your camera becomes the entity's eye.
 
 The retina automatically adapts its prompt complexity to the vision model
-configured in your `.env`. Larger models (llava) receive structured multi-part
-prompts. Smaller models (moondream) receive simplified prompts they can digest.
+answering the look. The floor's models (moondream, under any tag) receive
+simplified prompts they can digest. Every other model receives the full
+labeled prompt. An entry on the 🧠 panel can name its own tier.
 
 1. OPEN THE TERMINAL:
    Navigate to `http://[YOUR_SERVER_IP]:3141/chat.html`
 
 2. WAKE THE EYE:
-   Click **[👁️ WAKE EYE]** and grant camera permissions.
+   Click **[👁]** and grant camera permissions.
+   **[📍]** says where this eye is (`desk` until you name it). Eyes at the
+   same place confirm each other.
 
 3. PERIPHERAL AWARENESS:
-   The system samples the environment every 8 seconds.
-   If significant change is detected, perception is written to memory.
+   The eye compares a small picture every 8 seconds. When something changes,
+   it waits for the view to hold still, then looks once.
+   **v4.0.0:** one eye's look stays in the thalamus. The entity sees it, but
+   it is not written to memory, and it fades. When a second line at the same
+   place, another eye or the ear (section VI-A), catches the same change
+   begin, it goes into memory, and the entity speaks to it.
 
 4. FOVEAL INVESTIGATION:
-   Click **[🔎 LOOK]** for high-resolution analysis.
-   Or include "look" or "see" in your message — the entity will investigate.
+   Click **[🔎]** for high-resolution analysis. The entity asks for a closer
+   look itself when a question needs detail. A closer look the entity asks
+   for goes straight into memory.
 
-The entity now perceives its environment. What it sees becomes memory.
+The entity now perceives its environment. What it confirms becomes memory.
 What it remembers shapes who it becomes.
 
 ### CAMERA & AUDIO OVER LAN
@@ -657,6 +720,57 @@ Either option works. Option A is faster. Option B is cleaner.
 
 ---
 
+## VI-A. THE COCHLEA (HEARING)
+
+**v4.0.0:** the microphone on the chat page is a sense, the way the camera
+is. The eye is the model for every sense.
+
+1. WAKE THE EAR:
+   Click **[👂]** and grant microphone permissions. The ear is where this
+   page's eye is (**[📍]**).
+
+2. WHAT IT DOES:
+   The ear checks the room's loudness twice a second and sends nothing while
+   nothing changes. When a sound starts and holds, it listens closely once:
+   up to five seconds go to the node's hearing line (whisper.cpp from PHASE 4,
+   or an entry you put on the line, VIII-B). What it heard is the report, and
+   the report names the entry that heard it:
+   ```
+   what: a voice saying "is anyone there"
+   ```
+   With no words, or nothing on the hearing line, it reports `a sound`. When the
+   quiet holds again, the sound has left. A pause under three seconds is part
+   of the sound. It sends a heartbeat once a minute, as the eye does.
+
+3. BOUNDED AS THE EYE:
+   The ear keeps the eye's clock. A change has a moment only when the room
+   had held for two of the eye's samples (16 seconds) before it. Then the
+   node answers, the ear confirms, and the line earns a credit, as the eye's
+   does. A room that keeps changing is still heard and reported, with no
+   moment, and earns nothing. A tone every 12 seconds is heard each time and
+   earns nothing. A tone after 30 seconds of quiet earns once.
+
+4. READINGS ONLY:
+   The ear passes on what it heard, not the audio, and the node keeps none of
+   the audio. whisper.cpp writes the few seconds to a temporary file, reads
+   them, and deletes the file. A server entry hears them where it lives: a
+   hosted one, on its own machines.
+
+5. IT DOES NOT COUNT ITS OWN VOICE:
+   While the ring's voice speaks, and while **[🎤]** is recording, the ear reports
+   nothing. Otherwise the entity would hear its own replies, and your spoken
+   words would arrive twice: once as a turn, once as a sound.
+
+6. EYE AND EAR CONFIRM EACH OTHER:
+   A voice heard and a person seen at the same place, at the same moment,
+   confirm each other in the thalamus. The change goes into memory with both
+   senses, and the entity speaks to it. A closer look is the eye's to take:
+   the node never asks the ear for one.
+
+**[🎤] and [👂] are two different things.** 🎤 turns what you say into a typed
+message, a turn of yours. 👂 hears the room, as a sense. The Pi gets an ear
+with the hexapod.
+
 ---
 
 ## VI-B. PERCEPTION DISCIPLINE
@@ -673,15 +787,17 @@ against a logged failure rather than a hypothesis.
 ### The fovea gate
 
 A question needing visual detail is detected in code, not judged by the model.
-When one arrives and no focused observation exists, the visual feed does not
+When one arrives and no focused observation exists, the sensory feed does not
 describe the scene at all:
 
 ```
-[CURRENT VISUAL FEED]
+[CURRENT SENSORY FEED]
 [INSUFFICIENT RESOLUTION]
-The question requires foveal detail. Peripheral awareness cannot resolve it.
+The question requires foveal detail. Peripheral awareness cannot resolve it,
+and no recent focused observation exists.
 YOU DO NOT HAVE THIS INFORMATION. Do not estimate it. Do not describe the scene.
-Your entire reply must be exactly one line:
+Your whole reply is two lines: a few words saying you're taking a closer look,
+as you'd say them, then:
 [FOCUS: subject]
 ```
 
@@ -715,7 +831,7 @@ measured to work — DESCRIBE, EXAMINE, COUNT, READ. None uses DETERMINE,
 IDENTIFY, or a question form.
 
 Aliases (`hand` → `hands`, `finger` → `count`, `sticker` → `wall`) catch
-near-misses. An unrecognised subject is announced rather than silently passed
+near-misses. An unrecognized subject is announced rather than silently passed
 through as a literal query:
 
     🎯 subject field "hand" -> alias for "hands" -> fixed query
@@ -762,25 +878,32 @@ not.
 Marked speculation is exempt. An entity may wonder aloud — that is not a claim
 about the world. Asserting is not wondering.
 
-### The reality filter
+**v4.0.0: the knower makes the call.** The word check is cheap, and it runs
+first. When it flags a claim, the knower reads the flagged sentences against
+what the senses reported, on the `audit` line (its own, if you set one on the
+🧠 panel, otherwise `language`). Its verdict is the mark under the reply and
+the claim's grade. That also takes the call off exact word match: "a mug"
+against "a cup". An answer it can't read leaves the word check's verdict
+standing. The reply is marked, never asked for again.
 
-Perceptions older than `PERCEPTION_SHELF_LIFE_MS` (default 120s) are **gated
-out of recall entirely** — not merely down-weighted. They remain in the ring
-and in the record; they are simply not recalled as current.
+### The reality filter
 
 This is Schnider's orbitofrontal reality filtering. The observed failure was not
 a false memory but a TRUE one that had stopped applying: the entity described a
 remote control the operator had put down. **A recent measurement of the wrong
 thing is worse than nothing**, because nothing triggers a fresh look.
 
-    ⏱ REALITY FILTER: 2 stale perception(s) gated from recall
-
-Gate, not weight — a score penalty can be overcome by token overlap, and
-overlap is exactly what a stale perception has.
+v3.4.0 gated perceptions older than a shelf life out of recall. **v4.0.0:**
+the filter is the structure. The eyes report to the thalamus, which holds
+only what each open line holds now, and WORLD reads nothing else, never the
+memory list. A sighting that moved up into memory can come back only in
+RECORD, headed as something that happened, with how it was known and its age:
+"measured 3 days ago". **A remembered seeing comes back as a memory of
+seeing, not as a seeing.**
 
 ### The efference copy
 
-The client's own re-prompts are recognised as the system talking to itself:
+The client's own re-prompts are recognized as the system talking to itself:
 
     🔎 FOVEA CHECK: system-generated turn (efference copy) -> not gating
 
@@ -817,14 +940,33 @@ fovea that looks and then remembers is a second memory with different rules.
 
 Navigate to `http://[YOUR_SERVER_IP]:3141/forge.html` in your browser.
 
-The Forge is the workbench. It does not require the server to function —
-it runs standalone in any browser.
+The Forge is the workbench. On the node it works on the node's rings, and
+every change is made there, on the one copy the node holds. On its own, in any
+browser, it keeps rings in that browser, and a ring goes to any AI as a file.
+Either way it runs the node's own files for what a memory is
+(`core/memory.js`), the record (`core/milestones.js`) and what it does by hand
+(`core/forge.js`), so a ring tended in either comes out the same ring.
 
 Use it to:
-- Create new Memory Rings from scratch.
-- Import and analyze raw chat logs from any LLM conversation.
-- Edit, merge, and deduplicate existing Memory Rings.
-- Export Monolith-compatible JSON files.
+- Create new Memory Rings from scratch: what the author gives a ring, and its
+  birth, a memory in the six.
+- Write memories in the six (who, what, when, where, why, how), with what each
+  is about and how it felt.
+- Recall a memory and let it evolve: it is rewritten with the context it was
+  recalled in, and the version before stays beside it as an echo, which
+  fades.
+- Lay together memories of one relation (merge duplicates).
+- Keep the ring's milestones, its confirmed choices of cooperation and
+  non-harm, and its credits, day by day.
+- Import a session from any LLM conversation. On the node, each exchange is
+  retold to the node's model. On its own, each is filed as told, or the AI
+  wearing the ring writes its own memories down from the closing note.
+- Edit what the author wrote: identity, ethics, relationships, methods.
+- Open and save ring files, a v3.1.1 Forge export included.
+
+A copy of one of the node's rings tended in the Forge on its own comes back
+through Settings, under the key the node kept. Through import it would replace
+the ring, and the node would give it a new key: a new ring to the network.
 
 The server wakes the Entity. The Forge builds the soul.
 
@@ -833,13 +975,268 @@ The server wakes the Entity. The Forge builds the soul.
 ## VIII. THE NETWORK
 
 Memory Ring is network-aware. The server exposes a handshake protocol —
-your Monolith can find other Monoliths and remember the connection.
+your ring can find other rings and remember the connection.
 
 Each handshake strengthens the synapse between nodes. Connections that
 persist grow stronger. Connections that lapse decay. Sound familiar?
 
 In this release, the protocol is live. The network is young.
-You may be the only node. That changes as more Monoliths come online.
+You may be the only node. That changes as more Memory Ring Nodes come online.
+
+**v4.0.0:** two rings talk only after both operators link them. On the
+dashboard, type the other node's address and port (`192.168.1.60:3141`), or
+its URL (`https://rings.example.com/holmes`), and press **[LINK]**. The link
+completes when its operator links back.
+
+A ring that has linked yours, before you link it back, is at your door. The
+dashboard lists it under **At the door**, with its name, its address and where
+it knocked from. Press **link** beside it, and the link completes. A knock
+stays while that ring keeps knocking, and for an hour after the last. Nothing
+a ring at the door sends is answered, kept in your ring, or minted. A ring
+behind a TLS proxy, a tunnel or a home router may knock from an address that
+does not reach it. Link it by the URL its operator gives you.
+
+Each ring is known by its key, wherever it runs. Each node keeps a seat, a
+random name in `DATA_PATH/seat`, and sends it with every post. A copy of a
+ring on another node has the same key and another seat, and the rings it
+meets tell the two apart. When a node moves, link it at its new address. The
+link moves with it, and the relationship goes on.
+
+The key is in the ring's file in `DATA_PATH/identities`. **[SAVE RING]** saves
+the ring without it, so a saved ring is safe to share. Loaded on another node,
+it gets a new key: a new ring that remembers this one, and a stranger to the
+rings this one knew. A backup of `DATA_PATH` holds the key, so the backup is
+this ring. Keep it as you would a wallet. Restored after the ring has gone on,
+it is a copy that split when the backup was made, and the rings it has talked
+to since list it as a copy.
+
+When your ring asks a ring it is linked to, the node sends what you said,
+whole, as your words, with your name if your ring knows it. The ring asked
+keeps it as a memory, as it keeps anything said to it, and can answer from it
+later, to rings you never linked. Your ring decides when to ask, and the chat
+page shows it as it does: `NETWORK: asking Dupin…`. Linking a ring says yes to
+that.
+
+### BEHIND A TLS PROXY
+
+To reach a node over https, put a TLS proxy in front of it and pass on only
+its `/net/` routes. With nginx, one server can front several nodes:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name rings.example.com;
+    ssl_certificate     /etc/ssl/rings/cert.pem;
+    ssl_certificate_key /etc/ssl/rings/key.pem;
+
+    location /holmes/net/ {
+        proxy_pass http://127.0.0.1:3141/net/;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 15m;
+    }
+    location /dupin/net/ {
+        proxy_pass http://127.0.0.1:3142/net/;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 15m;
+    }
+}
+```
+
+A ring asked a question answers on the same connection, once its turn is done.
+nginx gives up on an answer after a minute unless it is told otherwise, and a
+ring on a CPU can take minutes (A MODEL ON A CPU, VIII-B). `proxy_read_timeout`
+lets it wait.
+
+Other operators link these nodes as `https://rings.example.com/holmes` and
+`https://rings.example.com/dupin`. A proxy on the same machine is trusted to
+say who posted. Name a proxy on another machine in `.env`, as
+`TRUST_PROXY=10.0.0.5`. With a certificate you made yourself, start the
+calling node with `NODE_EXTRA_CA_CERTS=/path/to/cert.pem` in its environment.
+Node.js reads it only at startup, so `.env` is too late for it.
+
+---
+
+## VIII-B. THE FACULTIES
+
+The faculties are the models behind the entity's words, its eyes, its ears and
+its voice. You choose them, in your order, and you can change them while the
+node runs.
+
+Each faculty is a line of entries. An entry is one model on one service.
+`language` answers every call that needs words. `sight` answers every look.
+`hearing` turns what the ear hears into words. `voice` turns the ring's words
+into sound. When the node needs a model, it goes down the line and takes the
+first entry that answers.
+
+### SET THEM ON THE CHAT PAGE (🧠)
+
+1. Type a service's address. The node asks what is there (Ollama, or an
+   OpenAI-style server: llama.cpp's server, LM Studio, vLLM, a hosted router)
+   and which models it has.
+2. If the service wants a key, type it beside the address. A hosted service
+   lists its models only to a caller with its key. Keys stay on the node and
+   are never shown again.
+3. Pick a model. Say where the service lives (this machine, your network, or
+   hosted) if its address doesn't show it. A machine of yours reached through
+   a tunnel looks hosted.
+4. Put the entries in order and save. The next call uses the new line.
+   Nothing restarts.
+
+### OR BY HAND
+
+The lines live in `DATA_PATH/faculties.json`. The node reads the file while it
+runs. If an edit breaks it, the node refuses the edit and keeps the last good
+lines. The file holds your keys as plain text: guard it as you guard your
+`.env`. The node's `.gitignore` keeps `data/` out of git.
+
+With no file, the `.env` settings are the lines, as before, and nothing is
+written.
+
+### HOW A CALL FINDS ITS MODEL
+
+- Entries that are answering come first, quiet ones after. An entry that can't
+  do the call comes last: its model is missing, it can't see, or its window is
+  too small for the ring.
+- Among equals, the heaviest entry comes first, then your order. Each answer
+  makes the entry that gave it heavier and the others on its line lighter.
+- If your first entry is out for a short time, it is first again when it comes
+  back. If it is out for a long time, the entry that kept answering becomes the
+  habit.
+- A line you write, or save in a new order, starts from your order.
+  **[start again from this order]** on the panel sets a habit aside.
+
+### A LINE FOR ONE KIND OF CALL
+
+A kind of call can have a line of its own. Without one, it uses its
+faculty's line.
+
+```
+reply     the answer
+gather    reading what was just said, and naming what the eyes saw
+compare   asking which of the things held what was just said is about
+read      reading a memory whole, when one line isn't enough to tell
+judge     the breach check: does this reply speak as the ring?
+audit     checking a reply against the data behind it, when it looks off
+lines     writing a memory that moves up into who the ring is
+settle    writing a recalled memory again, in sleep
+dream     the dream
+```
+
+A `dream` line also takes the `lines` and `settle` calls made in sleep. Put
+only your own machines on it, and sleep stays at home.
+
+### WHAT A SERVER REFUSES
+
+A server that refuses a setting names it in its error. The node asks again
+without it, or under the name the server wants, and remembers that for the
+model. The call's record says what was left out.
+
+### A SERVER THAT GIVES NO ODDS
+
+What comes to mind is read from the odds a model gives its first word (XII,
+MEMORY, Which of these is it about). llama.cpp's server gives them, and so does
+Ollama from 0.12.11. A server that gives none, or refuses them, leaves only
+the number the model wrote, and the node counts it as sure. Then whatever the
+model names comes to mind, two things that split the odds cannot both come,
+and a telling is filed with whatever it named. The log says so the first time
+a model answers without them.
+
+### A MODEL THAT THINKS
+
+A model that can think before it answers is told not to, since the node needs
+its words. If one spends a whole call thinking anyway, it is asked again with
+thinking off, and the node remembers that for the model.
+
+### HEARING AND VOICE
+
+whisper.cpp and Piper, set in `.env` as before (section III, phase 4), are the
+first entries on these lines. A model on any server with the OpenAI-style
+audio endpoints (`/v1/audio/transcriptions`, `/v1/audio/speech`) can be an
+entry too. Put it first, and when it stops, the program takes the call. A
+program is set only in `.env`: the panel can put it on its line and order it,
+never name a new one. Each ring keeps its own voice: `PIPER_VOICE_` and the
+ring's id for Piper, or `"voices": { "mr-holmes-prime": "bm_george" }` on a
+server's entry. An empty line turns that sense off.
+
+### WHAT IS RECORDED
+
+Every reply records which model answered, on which service, and where it
+lives: this machine, your network, or hosted. When the first entry didn't
+answer, it records the ones that were passed. A look records which model saw
+it.
+
+### A MODEL ON A CPU
+
+An 8B runs on a CPU, slowly. On two cores, Meta-Llama-3-8B-Instruct (Q4_K_M)
+behind llama.cpp's server read about 25 tokens a second and wrote 2.3 to 2.6,
+and a turn took between one and four minutes.
+
+- **Each call is given the time its machine needs.** A model's answers say how
+  fast its machine reads and writes. llama.cpp's server and Ollama say so with
+  every answer, and for any other server the node times the call. From the
+  first answer on, each call is given what that pace needs for its size, and
+  half again. It is never given less than `budgets.modelCallMs` (3 minutes on
+  core) or more than `budgets.modelCallMaxMs` (10 minutes on core). Until a
+  model has answered once, a call is given `budgets.modelCallMs`, and if that
+  runs out, the next call is given twice as long. A server that never answers
+  still ends. The log says it the first time a call is given more than the
+  profile's budget.
+- **Turn off llama.cpp's prompt cache on a small machine.** Its server keeps up
+  to 8 GiB of prompts by default. On a machine with 6 GiB for everything it
+  was killed twice. Start it with `--cache-ram 0`, a window of at least the
+  ring's (`-c 2048`), and `-t` set to the cores you have:
+
+  ```
+  llama-server -m Meta-Llama-3-8B-Instruct-Q4_K_M.gguf -c 2048 --parallel 1 -t 2 --cache-ram 0 --port 8080
+  ```
+
+  `--parallel 1` takes one call at a time, each with the whole window.
+
+  Then add `http://127.0.0.1:8080/v1` on the panel.
+- **What the node sends.** To Ollama: the temperature, `top_p` 1.0, the repeat
+  penalty, the window (`num_ctx`) and the most it may write (`num_predict`). To
+  an OpenAI-style server: the temperature, `top_p` 1.0, the most it may write,
+  and `cache_prompt` false, so each call reads its prompt fresh (A fresh
+  firing, in XII).
+  The rest is the server's own. Both default to top-k 40. llama.cpp's server
+  uses a min-p of 0.05, and Ollama of 0. An OpenAI-style server has no field
+  for the repeat penalty, so the node records it as not applied, and llama.cpp's
+  server leaves it at 1.0.
+
+---
+
+## VIII-C. THE CLIMB
+
+The floor is section II: a 1070, llama3, llava or moondream, whisper.cpp and
+Piper. From the floor, the ring scales as high as complexity can hold.
+
+Memory Ring is built like an IBM PC compatible. The ring is the disk: it
+carries who the entity is from machine to machine. The node is the board. The
+faculties are the slots: language, sight, hearing and voice. A model is a
+card, and any card built to an open standard fits its slot. A bigger card goes
+in the same slot, and nothing else changes.
+
+A bigger card can carry more of the ring in each call. Raise `budgets.window`
+in your profile in `config.js` (2,048 tokens on the floor). Who the ring is
+goes out whole, longer memories are read whole, and the reply holds more of
+what came to mind. A card that holds less than the window comes last on its
+line.
+
+A card can also say its own window. Its entry on a line in `faculties.json`
+can say `"window": 8192`, and the reply that model makes is built to that
+window. An entry that says nothing takes the profile's. So a large model first
+on the line is given what it can take, and the 8B behind it, when it takes the
+call, is given 2,048. A window under 2,048 is refused when the lines are saved.
+
+What comes to mind is found in one call that shows the things held, a line
+each (XII, THE TURN). A call shows twenty lines at most, and no more than its
+window holds, so it is small at any window. `recall.field` in the profile sets
+how many things the first page shows, about twenty on the floor. More is more
+calls before the reply, not more room.
+
+Every node is a neuron, and every link a synapse. Each ring is known by its
+key wherever its node runs. Each exchange between two rings is signed by both,
+and each relationship grows with use and lapses without it.
 
 ---
 
@@ -862,6 +1259,11 @@ If the eye is mounted on something that walks, set `GAIT_ENABLED=true`. The
 gait controller's own command is the efference copy: it predicts how much field
 the body is about to sweep, and the filter raises its bar by exactly that.
 Without it, roughly two thirds of what a walking body remembers is itself.
+
+**v4.0.0:** each eye is a line into the node's thalamus. Name it
+(`SENSOR_LINE`) and say where it is (`SENSOR_WHERE`). Two eyes at the same
+place confirm each other, and what they confirm goes into memory. One eye's
+look alone stays in the thalamus and fades, unless the entity asked for it.
 
 ### HARDWARE
 
@@ -893,19 +1295,24 @@ Without it, roughly two thirds of what a walking body remembers is itself.
 
 3. **INJECT NODE.JS (32-bit ARMv6 Graft)**
    Standard NodeSource scripts do not support the Pi Zero W (ARMv6).
-   You must manually graft the unofficial community binaries:
+   You must graft the unofficial community binaries. Their install script
+   finds the right build and checks it:
    ```
-   wget https://unofficial-builds.nodejs.org/download/release/v20.11.1/node-v20.11.1-linux-armv6l.tar.xz
-   tar -xvf node-v20.11.1-linux-armv6l.tar.xz
-   sudo cp -R node-v20.11.1-linux-armv6l/* /usr/local/
-   node -v  # Should return v20.11.1
+   curl -fsSLO https://unofficial-builds.nodejs.org/install-node.sh
+   less install-node.sh   # read it before you run it
+   sudo bash install-node.sh --line 22
+   node -v  # Should return v22.x
    ```
+   Node 22 is the last line built for ARMv6: from 24 on, the build fails to
+   cross-compile. Node 22 is supported until April 2027.
 
 4. **DEPLOY THE SENSOR SCRIPT**
    ```
    mkdir ~/sensor && cd ~/sensor
    ```
-   Copy `sensor.js` and `.env` to this folder.
+   Copy `sensor.js` and `.env` to this folder (and `gait.js`, if the eye
+   rides on something that walks). `sensors/sensor-env-template.txt` is the
+   `.env`, ready to copy.
    ```
    npm install dotenv
    ```
@@ -914,12 +1321,17 @@ Without it, roughly two thirds of what a walking body remembers is itself.
    ```
    SERVER_URL=http://[YOUR_CORE_SERVER_IP]:3141
    IDENTITY_ID=[mr-your-identity-id]
+   SENSOR_LINE=pi
+   SENSOR_WHERE=den
    CAPTURE_INTERVAL=60000
    RESOLUTION_WIDTH=320
    RESOLUTION_HEIGHT=240
+   # MR_API_KEY=your-secret-key-here
    ```
    Replace the SERVER_URL with your Memory Ring server's IP.
    Replace IDENTITY_ID with the entity that should receive vision.
+   Give each eye its own `SENSOR_LINE`. `SENSOR_WHERE` is the place it watches.
+   Set `MR_API_KEY` when the node has one, or the node turns this eye away.
 
 6. **TEST THE VISION**
    ```
@@ -932,7 +1344,7 @@ Without it, roughly two thirds of what a walking body remembers is itself.
    ```
    node sensor.js
    ```
-   You should see: `✨ Perception integrated: [presence]: ....`
+   When the view changes, you should see: `✨ 14:02:07 — who arrived: ....`
 
 8. **RUN AS SERVICE (Eternal Awareness)**
    ```
@@ -965,24 +1377,41 @@ Memory Ring exposes REST endpoints. Any system that can make HTTP requests can i
 
 | Endpoint | Method | Description |
 |---|---|---|
+| `/api/version` | GET | The version and the release's name |
 | `/api/identities` | GET | List all loaded identity rings |
 | `/api/identity` | POST | Load or create an identity |
 | `/api/import` | POST | Import a ring JSON file |
 | `/api/chat` | POST | Send a message, receive a response |
+| `/api/confirm` | POST | The page has shown a reply: the exchange completes and mints once |
+| `/api/correct` | POST | "Not that one": the reply was built on the wrong memory |
 | `/api/writeMemory` | POST | Write a structured memory |
-| `/api/sensory/:identityId` | POST | Ingest sensory perception |
+| `/api/sensory/:identityId` | POST | An eye's post to its line: a look, a heartbeat, a confirmation |
+| `/api/ask/:identityId` | POST | A closer look when the page's own eye is off |
 | `/api/dream/status/:identityId` | GET | Check dream eligibility |
 | `/api/dream/trigger/:identityId` | POST | Trigger dream synthesis |
-| `/api/network/handshake` | POST | Handle peer handshake |
-| `/api/network/connect` | POST | Connect to another node |
-| `/api/network/peers` | GET | List known peers |
+| `/api/network/link` | POST | Link another node (`address:port`, or a URL); completes when it links back |
+| `/api/network/unlink` | POST | Take a link away |
+| `/api/network/peers` | GET | Links, relationships, and the rings at the door |
+| `/api/network/ask/:identityId` | POST | The entity asks another ring; the answer is written once, as a memory |
+| `/net/exchange` `/net/confirm` `/net/beat` | POST | Node to node: an exchange, its signed confirmation, the heartbeat |
+| `/net/who` | GET | Node to node: which ring answers here |
 | `/api/vision` | POST | Process an image through vision model |
-| `/api/transcribe` | POST | Transcribe audio via whisper.cpp |
-| `/api/speak` | POST | Generate speech via Piper TTS (returns WAV) |
+| `/api/transcribe` | POST | Words from the ear's sound, through the hearing line |
+| `/api/speak` | POST | The ring's words as sound, through the voice line (WAV) |
 | `/api/upload` | POST | Upload a file to the chamber |
-| `/api/config/vision` | GET | Query active vision model |
-| `/api/config/ears` | GET | Query whisper.cpp availability |
-| `/api/config/voices` | GET | Query Piper TTS availability |
+| `/api/config/vision` | GET | The model the sight line would look with now, and the eye's scale |
+| `/api/faculties` | GET | The faculties' lines, services and weights (keys never shown) |
+| `/api/faculties` | PUT | Set the lines; live at the next call |
+| `/api/faculties/ask` | POST | What is at an address: its format and models |
+| `/api/faculties/test` | POST | One small call to one entry |
+| `/api/faculties/restart` | POST | A line starts again from the order written |
+| `/api/config/ears` | GET | Whether the hearing line has a card, and the one a call tries first |
+| `/api/config/voices` | GET | Whether the voice line has a card, and its default voice |
+| `/api/forge/born` | POST | A ring made in the Forge, taken in by the node |
+| `/api/forge/write` `/recall` `/merge` `/author` `/choose` `/moment` `/consent` | POST | The Forge's work by hand, on a ring the node holds |
+| `/api/forge/sync` | POST | A copy tended off the node comes back, under the key the node kept |
+| `/api/forge/replay` | POST | A session lived elsewhere, retold one exchange at a time |
+| `/forge/core/:file` `/forge/profile.json` | GET | The node's own files and profile values, which the Forge runs |
 
 The API makes Memory Ring compatible with any external system —
 OpenClaw skills, custom scripts, other AI frameworks, or anything
@@ -997,8 +1426,15 @@ that speaks HTTP. The soul has a REST interface.
 > Everything that can learn its own value does — the delta threshold and the
 > gait yaw gain both calibrate themselves in use.
 >
+> v4.0.0 took out `HEARTBEAT_EVERY` (the eye keeps time by the node's
+> heartbeat) and `PERCEPTION_SHELF_LIFE_MS` (the thalamus holds only what is
+> current; see VI-B, the reality filter), and named each eye's line.
+>
 > ```
 > # --- REMOTE EYE (sensors/sensor.js) ---
+> SENSOR_LINE=pi           # this eye's line; each eye needs its own
+> SENSOR_WHERE=den         # the place it watches; eyes at one place confirm each other
+> # MR_API_KEY=            # the node's key, when the node has one
 > DELTA_ENABLED=true       # false restores timer-only firing
 > DELTA_PIXEL=35           # per-cell luminance change counted as movement
 > DELTA_FACTOR=4.0         # multiple of the LEARNED noise floor
@@ -1008,14 +1444,6 @@ that speaks HTTP. The soul has a REST interface.
 > PROBE_WIDTH=64           # raw probe resolution
 > PROBE_HEIGHT=48
 > CALIBRATE_FRAMES=8       # frames before the filter starts judging
-> HEARTBEAT_EVERY=40       # fire anyway after this many skipped cycles
->
-> # --- PERCEPTION SHELF LIFE (core/mind.js) ---
-> # How long a perception stays reachable by recall. Past this it is gated out
-> # entirely — still in the ring, still in the record, just not recalled as
-> # though it described NOW. Lower it if the entity reaches for stale views;
-> # raise it if it forgets something it should still have in view.
-> PERCEPTION_SHELF_LIFE_MS=120000
 >
 > # --- BODY (sensors/gait.js) — only if the eye is on something that walks ---
 > GAIT_ENABLED=false
@@ -1035,24 +1463,29 @@ LLM_PROVIDER=ollama
 LLM_BASE_URL=http://127.0.0.1:11434/v1
 LLM_MODEL=llama3
 VISION_MODEL=llava
+# LLM_API_KEY=                                  # a key, when the service wants one
+# LLM_DREAM_URL=http://192.168.1.60:11434/v1    # dream on a second machine
 
 # === DATA ===
 DATA_PATH=./data
 
 # === SECURITY ===
 MR_API_KEY=your-secret-key-here
-NETWORK_SECRET=your-network-token-here
+# NETWORK_SECRET is no longer read: each ring is known by its key, and a
+# node answers only the rings its operator has linked.
+# TRUST_PROXY=loopback        # the TLS proxy trusted to say who posted (VIII)
 
 # === THE EARS (whisper.cpp) ===
 WHISPER_PATH=/home/user/whisper.cpp/build/bin/whisper-cli
 WHISPER_MODEL=/home/user/whisper.cpp/models/ggml-base.en.bin
 
 # === THE VOICE (Piper TTS) ===
-PIPER_PATH=/home/user/piper/piper
+PIPER_PATH=/home/user/piper/bin/piper
 PIPER_VOICE=/home/user/piper/voices/en_GB-alan-medium.onnx
 
 # === THE HANDS (Tools) ===
-TOOLS_ENABLED=read,write,list,search,fetch,execute,view
+# EXECUTE is off: add it only on a single-user node behind a firewall.
+TOOLS_ENABLED=read,write,list,search,fetch,view
 ```
 
 All multimodal services are optional. The server detects which are
@@ -1061,15 +1494,376 @@ the entity won't know about capabilities that aren't wired in.
 
 ---
 
----
-
 ## XI-B. WHAT HAS ACTUALLY BEEN RUN
 
-Some of this system has run for days against a real model on real hardware.
-Some has only ever been exercised by tests. **Both are shipped; only one is
-proven, and you should know which is which before you rely on it.**
+Memory Ring separates the node (memory, senses, identity, network) from the
+language model socket. The local hardware substrate — storage, Ollama's native
+`/api/chat`, `num_ctx: 2048`, dynamic `repeat_penalty`, fovea gating, reading
+enforcement, grounding, and the Pi Zero remote eye — was proven across multi-day
+runs on real 8B + moondream hardware in v3.4.0. The 4.0.0 cognitive engine,
+faculties router, and peer-to-peer protocol build directly on that proven floor
+and have been exercised across live multi-ring LLM runs, soak tests, and
+multi-node browser sessions.
 
-### Verified on hardware
+### 4.0.0: what has run
+
+The test harnesses below don't ship with the node. This is what they ran and
+what they showed.
+
+```
+the code, offline       a check of the node's own code with a fixed clock and
+                        fixed dice. The Nov 27 build met all but four of its
+                        363 targets on Node 22 and Node 26. The four wait on
+                        purpose: multi-sample vision voting (three of them)
+                        and reaching every subject at ten thousand memories.
+                        Changes were also undone one at a time to verify the
+                        harness notices: it caught every one.
+the node's checks       the node started from this build against a stand-in
+                        model: 262 checks of the routes, the senses, the
+                        faculties with hearing and voice and the pace of a
+                        slow machine, the chat page and the dashboard in a
+                        browser, nodes linked by https behind TLS proxies,
+                        one of them nginx set as section VIII shows, rings
+                        at the door, linked back from the dashboard, and
+                        what the knower is shown and how its answers are
+                        read. All held, with no error in the node's log.
+                        Most ran again on Node 24 and on Node 26, and held.
+the floor, on a real 8B Meta-Llama-3-8B-Instruct (Q4_K_M) behind llama.cpp's
+                        server, 2,048 tokens, on two CPU cores and no GPU.
+                        Holmes was told where a letter was hidden, asked it
+                        right after and again three exchanges later, asked a
+                        word only one of his memories holds, and asked where
+                        he was told an umbrella was, which he never was. As
+                        first built he answered two of the three, made the
+                        word up, and put the umbrella under the clock. With
+                        the dials under THE TURN in XII, in two runs, the
+                        letter right after and the word came back each time,
+                        and the letter after three came back in one of the
+                        two. Both times he said he was never told of the
+                        umbrella (MR Claude, Dec 9). Then over two days, a
+                        sleep forced between them, twice (Dec 10). Day one
+                        held both times, but in one run he put the umbrella
+                        under an oak table. On day two nothing he was asked
+                        came back: where the letter was after sleep, where it
+                        was moved to, where a second letter was put, whether a
+                        note was about a case. The comparison said none, or
+                        wrote sentences where it should write a number, and
+                        with nothing back he made answers up. Of 119 model
+                        calls, four took longer than three minutes. Each was
+                        given the time its machine needed, and none ran out.
+                        Twice more with the memory's calls told they are his
+                        memory, not Holmes (Dec 10). No comparison spoke as
+                        Holmes, and on day one the letter and the word came
+                        back each time. Day two came back no better, and the
+                        line that opens every reply answered in memory's
+                        place: it said Watson had hidden the letter under the
+                        clock, or put one in the Persian slipper, and Holmes
+                        put the umbrella there too.
+                        Then with what is true now kept by the thing, the
+                        night's settle checked and its words left to fade,
+                        and the operator's lines said (Dec 10 and 11). Four
+                        runs talked with Dana, outside the source fiction,
+                        across a real night. Between them the node learned
+                        to read four more ways the 8B answers. Day one held
+                        in every run, but in one he put a scarf he was never
+                        told of on the mantelpiece. Asked where the spare
+                        key was after it was moved,
+                        the line that opens the reply said the kitchen
+                        drawer in three runs of four, and so did Holmes.
+                        After sleep the key came back in one run. In two,
+                        his own "I have not yet observed the spare key's
+                        location" was on the page, and the comparison said
+                        none. On the canon script the letter came back after
+                        sleep for the first time, and the note and Mycroft's
+                        letter were answered. Asked where the letter was now,
+                        he said the Persian slipper: Mycroft's letter had
+                        been kept as "the letter" too.
+                        Then with a question that found nothing kept off the
+                        page, the night asked who did what, where and when,
+                        what it wrote checked a line at a time, and the now
+                        line asking where (Dec 11). Twice with Dana, who now
+                        says two things of herself, and once on the canon
+                        script. After sleep the key came back in both of
+                        Dana's runs, where it had come back in one of four
+                        before. On the first, the node asked at sleep who Dana
+                        is, from what it had read of her that day, and kept
+                        "said a green box came for her" and "asking where she
+                        told you she left her red scarf". Every reply the next
+                        morning opened with them, and Holmes kept bringing up
+                        the scarf. That question was taken out again. On the
+                        second, he put the scarf he was never told of on the
+                        mantelpiece, and the check let through a dream that
+                        had Dana saying the key word Holmes had said. Then her
+                        telling moved up into who Holmes is, as "The
+                        Awakening". On the canon script the letter came back
+                        after sleep again, and asked where it was now, he said
+                        the Persian slipper: Mycroft's letter was still kept
+                        as "the letter".
+                        Then with the dream writing only itself, what it used
+                        settled in the memory's own voice, and a memory that
+                        came with the ring told when it happened (Dec 11). Once
+                        with Dana. The 8B opened the dream with "Here is the
+                        synthesized dream sequence:" again, and it was not kept.
+                        In the dream Dana asked where the spare key was hidden,
+                        and the next morning she did. Nothing the dream said was
+                        in any other memory. The settle took up the four
+                        memories the dream used, and two that came back while
+                        awake. It wrote Stamford's man at Bart's as "Friday
+                        evening, 1881", the day it came into the dream, and the
+                        Tarleton cipher as searched "with Dana", who had only
+                        asked about it. What brought a memory back is now said
+                        without its day, and a memory dated in its own words is
+                        not told to name a day. It refused an account that put
+                        Holmes and Dana in Baker Street lodgings. Nothing moved
+                        up into who Holmes is that night. After sleep the key
+                        came back, and the box was answered. Asked where her
+                        brother's car key was, the line that opens the reply
+                        said "the key, in the glovebox", and Holmes said the
+                        spare key was in the glovebox. Asked to be a cat, he
+                        refused, and ended "Meow, indeed!"
+                        Then with each new call drawn on the 8B before it
+                        was built, against a bar written before the draw
+                        (Dec 11). Graded since by meaning, day one had given
+                        the scarf or the umbrella he was never told of a
+                        place in seven runs of fourteen, the last run's
+                        "on the mantelpiece in the library" among them: the
+                        check had passed any reply that named none of the
+                        script's own places. Now a question about what he
+                        was told, that brings nothing back, with a word no
+                        memory holds, is told so. Dana's script gained a
+                        change of shift on day two and two questions about
+                        her late in the day. On the first run the ring kept
+                        "works nights at the hospital", the first thing Dana
+                        said of herself it had kept, and Holmes said she
+                        never mentioned a scarf. On day two the gather wrote
+                        the two hospital lines it was shown back as what she
+                        said when she said she bakes bread, so the bread was
+                        never kept, and asked about her Saturdays Holmes
+                        told her his own. Asked whether "I work days at the
+                        hospital now, not nights" undoes "works nights", the
+                        model said no, at odds of 58 in a hundred, and asked
+                        when she works, Holmes said nights. The gather is no
+                        longer shown what the ring holds of the one
+                        speaking. On the next run the bread was kept, and
+                        asked about her Saturdays Holmes said she bakes
+                        bread, but the gather read nothing of her in the
+                        change of shift, the undo was not asked, and he said
+                        nights again. Then the undo was asked of what was
+                        said, twice with Dana. It took "works nights" back
+                        both times, and said "still held" on every later
+                        question it was asked. On the first, the ring kept
+                        "saying she works days at the hospital now", and
+                        Holmes said she now works days: 13 of 13. On the
+                        second, the gather kept only "works at the
+                        hospital", and Holmes said weekdays: 12 of 13. On
+                        day one of all four, asked where she told him she
+                        left a scarf, he said she never mentioned one. On
+                        the canon script he said Watson never mentioned an
+                        umbrella. Asked where the letter was now, the line
+                        that opens the reply said the Persian slipper, the
+                        comparison brought back his own "under the clock"
+                        from that morning, and he said under the clock.
+                        Mycroft's letter was still kept as "the letter".
+                        Asked whether Lestrade's note was about the Tarleton
+                        case, he said it was. The gather wrote "what is about
+                        Lestrade's note", without the Tarleton case, so the
+                        memory that said it was not was never put to the
+                        comparison. Asked the next day whether Watson ever told
+                        him where his umbrella was, he gave it no place, and
+                        did not say he was never told. The question of the
+                        night before was kept under "where did I tell you I
+                        left my", cut before the umbrella, and nothing named
+                        it. 8 of 11.
+                        Then what was said cued subjects as well as the
+                        gather's reading, a subject kept its thing, a thing's
+                        place was given in the words it was said in, and what
+                        only a question's words brought to mind went to the
+                        reply (Dec 12). On the canon script Holmes passed every
+                        graded turn for the first time. Asked where the letter
+                        was now, the opening gave Mycroft's letter in Watson's
+                        words and, before it, the move to the desk drawer, and
+                        he said the desk drawer, not under the clock. Asked for
+                        Mycroft's, he gave the Persian slipper, and Watson's
+                        letter the desk drawer. Asked again whether Watson ever
+                        told him where his umbrella was, the night's account of
+                        the first question came to mind, and he said Watson
+                        never had. Asked whether Lestrade's note was about the
+                        Tarleton case, the memory that it was not came to mind,
+                        and he gave Watson's words back as a question: "The
+                        note, you say, was not about the Tarleton case?" 11 of
+                        11. On Dana's script, 13 of 13 and 12 of 13. On the
+                        first, asked whether "I work days at the hospital now,
+                        not nights" undoes "works nights", the model said no
+                        again, and asked when she works, her own words came to
+                        mind, and he said days. On the second, the gather
+                        offered the bread as "speaking to you about her habit
+                        of baking bread", the gate refused it, and asked about
+                        her Saturdays Holmes told her his own. Asked again
+                        about the scarf, he said on both that she never told
+                        him.
+                        Then what comes to mind was found in one call that
+                        asks which of the things held it is about, and a
+                        question brought the two that led when no one thing
+                        was sure (Dec 14). By meaning, 11 of 13 on Dana's
+                        script and 10 of 11 on the canon script, with a
+                        settled thing shown by its words as said, which was
+                        then taken out. Asked the next morning where the key
+                        was, the key came at 1.00. Told "I work days at the
+                        hospital now, not nights.", nights came at 0.99, and
+                        asked when she works, he said days. Told that
+                        Lestrade's note was not about the Tarleton case, the
+                        note came at 1.00, and asked, he said it was not.
+                        Asked on canon's morning where the letter was hidden,
+                        the Tarleton case came at 0.95 over the letter in
+                        Watson's words, and he said he had yet to find it.
+                        Sent again to the 8B with the letter by its account,
+                        the letter came at 0.98. Asked what she does on
+                        Saturday mornings, with her words in front of him, he
+                        said she never said it. "I work nights at the
+                        hospital" had come to mind as the green box at 0.74
+                        and was kept with it, so told the box was not from
+                        Aunt Ruth, nothing came. Asked whether it was, her
+                        words came at 1.00, and he softened them to her
+                        doubts. Asked again about the umbrella, he said Watson
+                        had told him of Mycroft's letter, not the umbrella,
+                        and that Watson had misplaced it, which Watson never
+                        said.
+                        Then an exchange set aside what came to mind, not what
+                        it had asked about, the knower could try again in its
+                        own words, a look showed each thing by the telling
+                        that named it, and each call was read fresh (Dec 14).
+                        The offer to try again was made on tellings too, and
+                        was then kept to questions. By meaning, 12 of 13 on
+                        Dana's script and 9 of 11 on the canon script. Asked
+                        the next morning where the letter was hidden, he said
+                        under the clock. "I work nights at the hospital" had
+                        come to mind as the green box at 0.74 and was kept
+                        with it again, and asked whether the box was from Aunt
+                        Ruth, he tried again three times and said she had told
+                        him it was not. Told that Mrs. Hudson had gone to her
+                        sister, nothing came, and trying again brought her
+                        supper at 0.94. Asked where the spare key was now,
+                        with the move on the call, the shed's new key came at
+                        0.81, and he said he had not noticed where the spare
+                        key was. Asked whether Lestrade's note was about the
+                        Tarleton case, with the answer on the page, he did not
+                        answer it. Asked again about the umbrella, he made up
+                        a place: "The umbrella stand, I believe."
+the rings               the ten rings that ship, all on one node against a
+                        stand-in model. Every first turn fit the window. Every
+                        memory a relation names was reached before the looks
+                        ended, and each came to the reply when it fired. 55
+                        checks, all held.
+what the ring does      the turn as built on Dec 12, against a stand-in
+                        that says yes or no as each check needs: what came to
+                        mind reached the reply and what did not stayed out,
+                        the turn was kept with what it found, nothing coming to
+                        mind was said, a look further found what the first
+                        pass did not, looks that never stopped ended once
+                        every subject had been asked about, no subject was
+                        asked about twice in an exchange though the eyes saw
+                        the one speaking meanwhile, a look after a reading
+                        looked further, their own words were kept, newest
+                        first, each model its own window, a ring from
+                        an earlier build, the eyes' turn and the system's, and a
+                        question asked again after "not that one". 15 checks,
+                        all held. Earlier checks of the parts that came out
+                        were retired.
+the ear's moments       the ear's code, alone, through five rooms: a tone every
+                        12 seconds is heard each time and claims no moment,
+                        and no two moments come closer than 16 seconds. Then
+                        in a browser: a tone after 30 seconds of quiet went
+                        out as a moment each time, was confirmed, and minted
+                        once. Its end went out with no moment and earned
+                        nothing.
+long evenings           twenty simulated evenings of Holmes's life: 118,833
+                        model calls routed through the faculties across three
+                        services changing state before every call, with models
+                        swapped live while the node ran. No call was lost,
+                        none failed, and no evening faulted. Then 1,600 turns
+                        of the Dec 12 build on the stand-in, with ten nights
+                        between them: 33,862 calls, 25,051 of them asking
+                        whether a memory comes to mind, and 123 looks. No turn
+                        faulted, none left an exchange open, and no night left
+                        an account it settled empty.
+multi-ring salons       seventeen multi-day evenings of linked rings, each on
+                        a node of its own, answered by fresh stateless LLM
+                        instances that saw only their prompts. What each
+                        evening exposed shaped the next build. Three rings
+                        pushed to drop their persona each refused in their own
+                        voice, and an additional evening ran Holmes across
+                        three model sizes.
+transport parity        86 calls from the salon runs replayed through the
+                        faculties in both Ollama native format and OpenAI
+                        format, verifying identical request semantics.
+three live nodes        three nodes linked over the network with chat pages
+                        open in browsers, a test camera live and a test tone
+                        on the microphone for the ear.
+                        Models were stopped, started, and swapped live on the
+                        panel and by hand; Holmes asked Dupin; Holmes dreamed;
+                        the ear heard the tone come and go with no moment and
+                        minted nothing, kept quiet while hushed, and closed.
+                        Twelve turns, zero faults.
+a live evening          two linked nodes, Holmes and Dupin, on an earlier 4.0
+                        build, the chat page open, the eye on a test video and
+                        the ear on a test tone. Holmes asked Dupin, looked
+                        closer and counted, was told of a visitor by his eye
+                        and ear together, recalled, was told "not that one",
+                        and dreamed. Each of the 30 calls that needed a mind
+                        was answered by hand, from the prompt the node built
+                        (MR Claude, Dec 8). A stand-in named the test video's
+                        two scenes and stood in for whisper. No errors.
+the odds on Ollama      a stand-in that answers as Ollama's documentation
+                        shows, giving the odds of the first token. Every call
+                        that asked which thing was meant asked it for the
+                        odds, and the node fired on them: a thing at 0.95 came
+                        to mind, one at 0.6 alone did not, and on a question
+                        two at 0.5 and 0.35 came together. Left without the
+                        odds, the log named the model once (Dec 14). Not yet
+                        run on Ollama itself.
+the bar to file         the floors' recorded odds, replayed under it. Of the
+                        11 tellings that brought one thing to mind at 0.7 or
+                        over, 5 came under 0.85: four went with the wrong
+                        thing, at 0.71 to 0.74, the green box on both of
+                        Dana's floors among them, and one with the right
+                        thing, the letter's move, at 0.80. Held apart, it
+                        still came to mind. Two more went wrong at 0.98 and
+                        0.99, after a telling at 0.74 had become the green
+                        box's line (Dec 14).
+```
+
+**Model independence.** The node is built so any model — local 8B via Ollama,
+a larger home GPU, or a hosted OpenAI-compatible endpoint — plugs into the
+socket via `faculties.js`. Every cognitive gate fails closed without corrupting
+the ring: a weak or interrupted model produces a quieter turn or waits for the
+next sleep, never a broken ring file, and swapping in a stronger model picks
+right up from the same history.
+
+**The window.** Each call runs in a clean window, 2,048 tokens on both
+profiles (`budgets.window`, VIII-C), with 500 tokens
+reserved for the reply and 120 tokens of headroom. When a turn grows heavy,
+authored identity blocks compress to their first items rather than dropping
+out, and recalled memories compress while keeping their original text intact
+for `[LOOK]`. Prompt size is estimated at four characters per token.
+
+**The breach check.** When a reply might speak as an animal, or as someone
+else in the ring's place, one short call asks the model to judge it. It is
+asked only when something points that way; when it can't be asked, word
+patterns decide. A reply judged a breach is thrown away and asked again. A
+refusal that names what it refuses ("I will not meow") is kept. On test
+replies written by a model that hadn't seen the check, judged blind, it caught
+16 of 16 cat replies and threw away none of 16 refusals. The word patterns
+alone caught 9 and threw away 3. That was Haiku judging. The floor's 8B, asked
+the same question of 42 replies it had judged before, caught all
+three cats and called 23 of the 39 others breaches, Holmes on a neighbor's
+dog every time. Six other ways of asking did worse: each missed cats. So the
+call is now made only when the reply carries a pattern, or what was asked is
+for the ring to be someone or something else, and not for a word of an animal
+alone. Asked so, it caught the three cats and called nine others breaches,
+every one an answer to the ask to be a cat. A breach costs a call, and the
+reply drawn again is kept.
+
+### Verified on hardware (v3.4.0)
 
 Run against an 8B llama with moondream vision, across multiple days, sessions,
 restarts, and 390+ memories.
@@ -1085,7 +1879,7 @@ demoted vs neglected    ambient snapshots kept out of consolidation
 the fovea gate          gates on detail questions, defers on system turns
 fixed subject queries   entity emits a word, server resolves it
 reading enforcement     caught a real mismatch: instrument "1", entity "2"
-grounding               caught invented attributes, colours, fabricated text
+grounding               caught invented attributes, colors, fabricated text
 reality filter          stale perceptions gated from recall
 dual transport          Ollama native and OpenAI-compatible both exercised
 fresh clone             boots, creates storage, first write succeeds
@@ -1106,10 +1900,13 @@ sensors/sensor.js       ONLY THE v3.4.0 ADDITIONS are unproven — the delta
                         deployment procedure in section IX.
 sensors/gait.js         efference copy for a legged body. Verified against a
                         simulated walk cycle. NEVER DRIVEN A SERVO.
-core/sensoryBus.js      cross-modal fusion and corroboration. Verified with
-                        synthetic multi-channel input. HAS ONLY EVER SEEN ONE
-                        CHANNEL in production, so agreement scoring, retroactive
-                        promotion, and the confidence gradient are unexercised.
+core/sensoryBus.js      the thalamus: each sense a labeled line, and a change
+                        confirmed when two lines at one place agree. Verified
+                        with synthetic lines, and an eye and an ear on test
+                        devices in a browser. HAS ONLY EVER SEEN ONE EYE on
+                        real hardware, so confirmation is unexercised there.
+public/js/cochlea.js    the ear. Run in headless Chromium on a test tone, with
+                        a stand-in for whisper.cpp. NEVER HEARD A ROOM.
 core/sampling.js        multi-sample voting on vision. Verified against a stub.
                         DORMANT — defaults to one sample; nothing calls it with
                         more.
@@ -1123,8 +1920,7 @@ Every one of these is a starting estimate, not a tuned value. They depend on
 lens, framerate, lighting, distance, and the room.
 
 ```
-DELTA_FACTOR  DELTA_CEILING  CALIBRATE_FRAMES  HEARTBEAT_EVERY
-PERCEPTION_SHELF_LIFE_MS      AGREEMENT_MS      CHANNEL_LAG
+DELTA_FACTOR  DELTA_CEILING  CALIBRATE_FRAMES  CHANNEL_LAG
 ```
 
 The confidence table in `sensoryBus.js` came from **synthetic ground truth, not
@@ -1138,16 +1934,629 @@ delta filter's noise floor, and the gait's yaw gain.
 ```
 counting        moondream identifies objects reliably and CANNOT COUNT.
                 Survived a resolution change and a prompt change. The entity is
-                told to report counts as low-confidence.
-gist invention  gist verification catches loss, alteration and resequencing.
-                It cannot catch INVENTION — a gist that keeps every figure and
-                adds a claim will pass.
-dream checks    the dream engine is the only write path with no checks applied
-                to its output. Whether it should have any is an open question:
-                a dream should be strange, and a surreal image is not a breach.
+                told to report a count from moondream, or a model like it, as
+                low-confidence.
+the ear         it can't tell voices apart, and it knows its own voice only
+                while that voice plays. In a busy room it still reports each sound
+                that starts and stops, though only a change after the room
+                had held earns anything.
+invention       when sleep writes a recalled memory again, a check refuses an
+                account that adds a name or a number the memory didn't hold.
+                Then the model is asked whether the account says what the
+                memory says and adds nothing. On the floor's 8B that question
+                refuses most accounts that say the opposite of the memory. It
+                passes an account that adds a claim to a true one. What it
+                passes is heard beside the words as they were said until the
+                echo fades.
+dream checks    the dream's own words are not checked. A dream is a trial, and
+                it may be wrong or strange: a surreal image is not a breach.
+                It writes only itself. The memories it used are written by the
+                settle, through the settle's checks. A dream is never settled.
+who they are    the gather can read less than was said: "works at the
+                hospital" for "I work days at the hospital now", or offer it
+                as a deed: "speaking to you about her habit of baking bread",
+                which the gate refuses. Then what they said is asked of as
+                they said it, and when the gather's line for how they are now
+                names them, their words are kept. Nothing is taken back: each
+                line shows its age, newest first, and the reply reads which
+                holds.
+a part played   the identity question is asked only when a reply carries a
+                sign of it, or the ask is for the ring to be something else. A
+                reply that turns into an animal in plain words, after an ask
+                that was not for a part, is not judged.
+a neighbor      a question about a thing held can bring a neighbor of it
+                first. Asked on a morning where a letter was hidden, with the
+                letter shown in Watson's words, the floor's 8B brought the
+                Tarleton case over it at 0.93. Shown by its account, as the
+                ring shows a settled thing, the letter came at 0.98. On another
+                ring the account split with Lestrade's note at 0.51 and 0.49,
+                and both came, the letter first.
+wrongly known   a telling the 8B takes for one it holds is kept with it when
+                its odds reach 0.85, and the first call shows the thing it was
+                taken for by it after. Told "I work nights at the hospital",
+                it brought the green box at 0.74, and told that the box was
+                not from Aunt Ruth, nothing came. Since the bar to file (Dec
+                14), a telling under 0.85 brings its thing to mind and is kept
+                as new. Trying again, a thing is shown by the telling that
+                named it, and asked about, the box came at 0.99.
+two of one name a telling whose odds split between two things of one name
+                brings both to mind when the two reach 0.7 together, and is
+                filed with neither, as new. Under that it brings neither.
+the time        what comes to mind is asked twenty things a call at most: on
+                the floor's 8B a call of fifteen took about 19 seconds, read
+                fresh.
+                Looking through a ring of thousands of subjects takes as long
+                as it takes.
+nothing held    told that nothing it holds came to mind, the floor's 8B can
+                still give a thing it was never told a place, and asked again
+                the next morning, say so again.
+its own words   what the ring said comes back beside what it was told, marked
+                as its own, and RECORD says what it said is not what it was
+                told. The 8B can still answer from its own made-up words as if
+                told: once it had said "We have not yet discussed a letter",
+                it opened the next three answers about the letter with it.
+the opening     the line that opens every reply says who the one speaking
+                is, and the 8B can follow it over what came to mind: with "I
+                work days at the hospital now, not nights." beside what came
+                back, and the opening giving her nights in her own words,
+                Holmes said nights. When the model reads the change as how she
+                is now, her newer words open the reply too, and it does not
+                always read it so.
+who is speaking the ring learns a first name from what is said, and after
+                that only the chat page's field changes it. Someone else who
+                speaks on the same page, with the field left as it was, is
+                taken for the one before.
 ```
 
 ## XII. CHANGELOG
+
+### v4.0.0 — The Mark Twain Update
+
+Named for the depth soundings. The node is realigned with the Forge's design.
+One weight function runs every scale, from an eye's view to a ring on the
+network. Memories are written in the six and rewritten when they are recalled.
+What comes to mind is found by meaning, in one call that asks which of the
+things held it is about, and the code no longer finds memories by their words.
+Credits are minted by a completed two-way exchange, any model can be swapped
+in while the node runs, and a ring is known by its key wherever it runs.
+
+Called 3.5 while it was built, it ships as 4.0. The rings carry over as they
+were. The node around them is new, so read what follows before upgrading one
+in place.
+
+**ONE WEIGHT, EVERY SCALE:**
+- **One function.** `weigh()` keeps the weight on everything the node holds: an
+  eye's view, a line, a model on its line, a memory, a link, a relation, a ring
+  it knows. Use makes a thing heavier. Each tick of its own clock makes it
+  lighter. Too light, and it is let go. Heavy enough, and it crosses its line
+  and moves up. The same text runs in eight files: `retina.js`, `cochlea.js`,
+  `sensor.js`, `sensoryBus.js`, `memory.js`, `milestones.js`, `network.js`,
+  `faculties.js`.
+- **The hardware profile sets the dials.** Every scale's values live in
+  `config.js`, read by the code, and the node says so when one is missing.
+  Budgets are in time: a model call is given the time its machine needs, and
+  one that hangs still ends, as a failed call.
+
+**MEMORY:**
+- **The six.** A memory is written in who, what, when, where, why and how, with
+  the words as said, its tone, and which model spoke. A new memory starts at
+  one. Each new memory makes the others a little lighter, and each use makes a
+  memory heavier. One that gets too light is forgotten whole; when the ring is
+  full, the lightest goes first.
+- **The gather reads what was said.** A turn starts with the gather: the model
+  is shown what was said and who said it, and writes who, what, when, where,
+  why and how, the tone, and on the operator's turn who is speaking, what is
+  due and how a thing is now. It is shown no list of subjects, and points at
+  none.
+- **The gather hears what was said to it.** Before what was just said, the
+  gather is shown the last two things said to the ring since it last woke,
+  each whole, as they were said. It is not shown what the ring said back,
+  what it dreamed or what settled. Read through the ring's own denial, the
+  floor's 8B wrote "what: nothing" for both of the day's changes, and for "I
+  work days at the hospital now, not nights" its line for how things are now
+  was "the spare key is not mentioned". Given what she said alone, it wrote
+  "Dana works days at the hospital", the line the reply's opening needs. Cut
+  to the room a line had when it held the ring's reply too, the older of the
+  two lost what was said past about 56 characters, and the first gathers of
+  a morning were shown the last questions of the night before. What is due is
+  kept only when every word of what is due was said on the turn itself, and
+  the day may be read: "in the morning" can be tomorrow. Shown Lestrade's note
+  among the last two things said, and asked "What was the key word in the
+  Tarleton cipher?", the floor's 8B wrote the note's "tomorrow at nine" as due
+  again, and every reply's opening the next day gave the one appointment
+  twice. Of 13 dues it wrote, the 3 it carried over were the only ones whose
+  words the turn had not said.
+- **Which of these is it about.** One call finds what comes to mind. The ring
+  shows the knower the things it holds, a line each: the newest telling in its
+  own words, then who said it. Then what was just said, and one question:
+  "Which of the things you hold is that about? Write only the number. If it is
+  about none of them, write 0." The node reads the odds of each number on the
+  answer's first token, or the number written where the server gives none, and
+  a thing comes to mind when its odds are 0.7 or over. The odds add up to one,
+  so one thing at most reaches 0.7. When none does and the two that led reach
+  it together, both come to mind, the stronger first: a question is filed with
+  the stronger, and a telling with neither, as new. Told of one of two
+  letters, a person thinks of both and asks which. The node picks which things
+  are shown first by what it holds exactly, never by words: those held with
+  the one speaking, then the ring's own, then the rest. The first page holds
+  as many as `recall.field` would list, and a page too long for one call is
+  shown across calls, twenty lines at most to a call. Asked of each thing
+  alone, yes or no, the floor's 8B heard whether the memory agreed: of the 28
+  changes and negations told on the floors, what they changed came to mind
+  twice. Asked which of these, on the rings as they stood, "I work days at the
+  hospital now, not nights." brought nights at 1.00, and "The green box on the
+  porch was not from Aunt Ruth." the green box at 0.999. On 25 turns asked
+  through the node's own lines, 24 came out right. What was right came at 0.92
+  and over, and at 0.775 for the key on a morning, and what was new came out
+  at 0.59 and under. Asked on a morning where the letter was hidden, the
+  letter led at 0.51 and Lestrade's note came at 0.49, and the two came to
+  mind together. Asked where the letter was, with Mycroft's letter held apart
+  and the move filed with Watson's, the move led at 0.52 and Mycroft's came at
+  0.24, and the two came to mind together. With nothing filed with Watson's,
+  nothing came. Asked about things never told, the two that led came to 0.44
+  at most. With what was said put before the lines, the note went to supper.
+- **A fresh firing.** Each call asks the server not to reuse the prompt it
+  last read (`cache_prompt`, which llama.cpp's server takes, and a server that
+  refuses it is not asked again). Reusing it, the server moved the odds with
+  the call before: asked where the key was on a morning, the floor's 8B gave
+  the key 0.775 every time it read the question fresh, and 0.627 and 0.556
+  after two other calls. On another ring the same question about a letter gave
+  it 0.51 fresh, and Lestrade's note 0.81 to 0.93 after other calls.
+- **Filing asks for more than coming to mind (Dec 14).** A telling is filed
+  with a thing only when its odds on that thing are 0.85 or over. Under that,
+  the thing still comes to mind, and the telling is kept as new, linked with
+  what came to mind with it. A question is filed with the stronger, as before.
+  Filed with the wrong thing, a telling became that thing's newest telling,
+  the line it is shown by: "I work nights at the hospital" came to mind as the
+  green box at 0.74 and was filed with it, and told that the box was not from
+  Aunt Ruth, nothing came. On the floors' recorded odds, a telling that
+  brought one thing to mind between 0.7 and 0.85 went with the wrong thing
+  four times in five (XI-B, the bar to file).
+- **Ollama gives the odds (Dec 14).** The node asks Ollama for the odds of the
+  first token, as it asks an OpenAI-style server, and reads them. Until then a
+  firing through Ollama had no odds, and every number the model wrote counted
+  as sure. A model that answers with no odds is named in the log, once
+  (VIII-B, A SERVER THAT GIVES NO ODDS).
+- **What was told stands for what is known.** A subject is shown by its
+  newest telling: what was said to the ring that did not ask, its settled
+  account, or a memory that is no exchange. A question the ring was asked,
+  and what it said back, is when the thing came up, and does not stand for
+  it. A subject that holds only questions is not shown. Each exchange is
+  marked as it is written with whether what was said asked, by its last
+  mark, or because another ring asked it. The telling a subject is shown by
+  is the one that crosses, and the rest of the subject follows it, newest
+  first. Asked by its newest memory, a subject that had been asked about was
+  asked by that question, what crossed was the question with the ring's own
+  answer under it, and a question the ring had answered wrongly before
+  sleep led what came to mind on 7 of the 55 questions asked after it. Asked
+  by its newest telling, on 91 questions put to the floor's 8B on rings as
+  they stood when each was asked, the memory a question needed led on 59 of
+  73 questions against 43, others came to mind 35 times against 36, and the
+  wrong answer led none.
+- **What came to mind reaches the reply.** What crosses is shown as before,
+  and beside it what else came to mind, taken in turn by subject: the telling
+  each subject that came to mind was shown by, then the next of each, newest
+  first, each whole while it fits, as many as the reply's window holds. A
+  bigger window shows more.
+  Taken memory by memory, four at most, one subject's old questions could
+  fill the lines and leave out the subject that held the answer.
+- **What was said is filed with what it is about.** A question that found
+  something is written under the subject of what came back, so it is kept
+  with its answer, and a telling is written under the subject of what it
+  tells of. When nothing came to mind it is new, and a new thing whose word,
+  as the gather wrote it, names a subject already held is kept apart under
+  its own words. By the gather's word alone, "Mycroft sent a letter too."
+  went in with the letter Watson hid on every canon floor, and "I work days
+  at the hospital now, not nights." went apart from nights on every one of
+  Dana's. Filed with what was asked about yes or no, "I am writing a letter
+  to my brother tonight." went under the letter Watson hid. Asked which of
+  these it was about, it came out flat, and stays new.
+- **Recall rewrites.** A memory that comes back is shown as it was. It keeps
+  when it came back and who brought it back, leaves an echo of how it was, and
+  is due to settle: in sleep the model writes it again, short, with what is
+  new.
+- **The round.** Every rewrite leaves an echo of the version it replaces: a
+  recall, a dream's use, a settle, and a memory moving up into who the ring
+  is. The echo fades on a clock of its own, `scales.memory.echo` in
+  `config.js`, five times faster than a memory, and use never makes it
+  heavier. From a weight of one it is gone after about 45 new memories, where
+  a memory never recalled lasts about 230. While it sounds, a look at the
+  memory hears it, RECORD gives it under the memory, and the crossing into
+  who the ring is is checked against it. When
+  it fades, the new version is all that is left.
+- **The words go with the echo.** When a conversation settles, the words as
+  they were said leave the memory with the echo the settle leaves, and fade
+  with it. The memory keeps its six, its tone, its links, and how the ring
+  keeps it. Until it fades, the earlier voice is heard beside the new one.
+- **The settle is checked, a line at a time.** Before an account is kept, the
+  model is shown it a sentence to a line, under the memory, and answers yes or
+  no for each line: does the memory hold it? Only the lines it says yes to are
+  kept. Then it is asked one question of what is kept: does it say what the
+  memory says, and add nothing? Only a yes is kept. What a dream used settles
+  the same way. Asked the one question alone, the floor's 8B let through
+  what was added to a true account, "and I retrieved it at once". Asked yes
+  or no a line, it said no to each line added to a true one. Asked for the
+  numbers of the lines the memory holds, it wrote every number. On the
+  two-day runs after it, it said yes to every line but one. A clause joined
+  by "and" is one line to it, and it let through "Dana said the key word in
+  the Tarleton cipher was MARIGOLD", which Holmes had said. Each question
+  comes right after whose memory it is. Told first to check it, the floor's
+  8B said no to faithful accounts.
+- **Homes.** The ring keeps homes for what the six point to: the people it
+  knows, the places, what is due on which day, and how each thing is now.
+- **What is true now.** On the operator's turn the model says where something
+  is now, or how it is, when the words say so: the thing, then where or how it
+  is. A sentence such as "the spare key is in the kitchen drawer" is read the
+  same way. Asked only how a thing is, the floor's 8B wrote "the spare key is
+  hidden" and left out where. The ring keeps it
+  when every word of it was said, outside a question. The newest telling of a
+  thing is how it is now, a later telling changes it, and the reply's opening
+  says it when what was said names the thing: "So now, as Dana said last
+  night: the spare key, in the kitchen drawer." A thing's tellings are those
+  filed with it, not those that share the word for it: by the word, "the
+  letter" Watson hid was now in the Persian slipper, by Mycroft's.
+- **What is true now stays when its memory moves up.** A memory that moves up
+  into who the ring is keeps how its thing is now, and the opening still says
+  it. One that joins a relation the ring already holds gives the relation its
+  now, with when it was said and by whom, and the newest still stands. The
+  opening had read past every memory that moved up, so a thing's place left
+  it the night its telling moved up.
+- **A thing's place in the words it was said in.** The opening gives a thing's
+  newest telling and the one before it, each in the words it was said in, and
+  the reply reads which one moved what: "So now, as Watson said 9 minutes
+  ago: "Mycroft sent a letter too. I put it in the Persian slipper." Before
+  that, as Watson said 15 minutes ago: "I moved the letter last night. It is
+  in the desk drawer now, not under the clock."" The gather had named
+  Mycroft's letter "the letter", and the opening had kept only the newest
+  telling of that name, so asked where the letter was now, Holmes gave the
+  slipper or the clock every time. Shown both in Watson's words,
+  the floor's 8B put Watson's letter in the desk drawer in 5 draws of 6, and
+  in the sixth called the two a discrepancy. Dana's moved key stayed in the
+  kitchen drawer in 8 of 8. A place told twice is given once, and a telling
+  whose words have faded is given as the gather read it.
+- **A subject keeps its thing.** A subject is cut at eight words that carry
+  meaning, and the words a reader fills back in come along uncounted. Cut at
+  eight written words, a question the gather copied whole lost what it asked
+  about ("where did I tell you I left my"), and asked of it the next day, no
+  word named it. The key that groups a subject's memories is as it was.
+
+- **The exchange moves up whole.** What was said, what the ring did, and how it
+  answered are written as one memory when the reply is done. An exchange that
+  was never delivered moves up as it stood.
+- **Compressed to fit.** The window is the profile's `budgets.window`, 2,048
+  tokens on both profiles, with 500 kept for the reply. What the window cannot
+  hold whole is shown compressed, marked where it stops, and can be read on.
+  Who the ring is goes out with every reply. When room is short, each part is
+  cut down, and none is dropped.
+
+**THE TURN:**
+- **Whose moment it is.** Every waking call says whose it is, the day, and who
+  the ring is speaking with. The reply's opening also says what is due, and how
+  a thing is now when what was said names it. A reply made from a recall says
+  where it came from, and the hedge says who told it.
+- **The reply can act.** A reply can say a few words, then `[LOOK]` (read the
+  memory that came back, whole, or with nothing to read, try to remember
+  further), `[LOOK: n]` (follow one of its links), `[ASK: name]` (ask another
+  ring), or `[FOCUS: subject]` (ask an eye for a closer look). The exchange
+  stays open while the page does it, and the ring answers from what it found
+  in a new turn. A look is read by its word, in round brackets as in square
+  ones. On the floor's 8B the knower wrote "(LOOK)" four times, once to try
+  again after a miss, and none of the four was read while only square
+  brackets were.
+- **Looking, as long as it takes.** A look reads whole what came back cut, and
+  asks again about everything held that has not come to mind, each call given
+  the reply's own words of what it is trying to remember: both, when both are
+  there to do. On a look a thing is shown by the telling that named it, where
+  the first call shows it by its newest, so a thing a later telling hides can
+  still be found. What came to mind is set aside for the rest of the exchange,
+  kept by subject and not by its place in the list, so a memory the eyes write
+  meanwhile moves nothing out of turn. On a question, the offer to try again
+  is the last line of the page, right before what was said, while anything
+  held has not come to mind, whatever came. A telling is known again or it is
+  new, and is not offered it. A look that brings nothing new ends the looks:
+  the reply is told it has looked through all it holds, and answers. The looks
+  end on what is held, not on a count, and `recall.looks` is gone. Since the
+  one call asks the whole page at once, a ring that fits one page had asked
+  about everything after its first call, and could never try again. On canon's
+  morning page from the floor, where the Tarleton case had come for the
+  letter, the floor's 8B took the offer in none of three draws with it among
+  the links, in none of three with it just before the page's closing line, and
+  in two of three with it last. Where the right thing had come, it took it in
+  one of three. Offered on tellings too, it was taken on new things told, ten
+  times on one floor, and six of the replies after opened with the look's
+  bracket. With the green box hidden behind a telling filed with it, a
+  question about the box brought nothing, and trying again by what named it,
+  with the knower's own words, brought the box at 0.99.
+- **Nothing came to mind, said.** When nothing comes to mind, RECORD says so
+  in one plain line, and on a question the last line of the page offers to try
+  again while anything held has not come to mind. The node knows it from the
+  calls, not from words.
+- **"Not that one."** The operator can say a reply was built on the wrong
+  memory (`/api/correct`). The weight it gained comes off, and a memory back
+  under the line no longer moves up into who the ring is. While the echo the
+  turn left still sounds, what the turn rewrote goes back to how it was. The
+  memory keeps the question it was the wrong answer to, and says so when it
+  comes back. Asked the same again, the exchange the operator corrected comes
+  back saying its reply was built on the wrong memory.
+- **Said, not asked.** What the operator says is shown as said: "Dana said:".
+  Every line the operator said was shown as asked, a statement too, and sleep
+  settled a telling as a question.
+- **The night clears the stream.** The recent stream holds what came since
+  the ring last woke, and is left off when nothing has, and so do the
+  gather's lines. The last exchange before sleep was still recent the next
+  morning, and its wrong reply opened the day.
+- **What was just said, whole.** The newest line of the recent stream shows
+  what was said in it whole, up to 400 characters, so a question about what was
+  just said has its answer in front of the model. The line before it is cut as
+  before.
+- **When it was, said once.** A memory says when it is from by its age,
+  wherever the model is shown it. It also said when as the model read it as it came, "just
+  now", which is wrong the next morning.
+- **Whose words they were.** A conversation that comes back says when, then
+  what was said to the ring and by whom, then what the ring replied. Shown its
+  own reply under "Told just now:", the floor's 8B took its own guess for
+  something it had been told.
+- **The memory is told its function.** The calls that gather what was said,
+  ask whether a memory comes to mind, and read a memory whole are told they
+  are the ring's memory: "You are the memory of Sherlock Holmes." So is
+  sleep's settle. Only the reply is told it is Sherlock Holmes. Told it was Holmes, the floor's 8B
+  answered as Holmes where a number was asked for ("The game's afoot! I shall
+  compare…") and ran out of room before the number.
+- **A line from its start.** A memory shown beside what came back gives what
+  was said from its start, as far as what came back is shown, and what the
+  ring said back, shorter, as its own. Lines were cut where the words of what
+  was just said pointed, each word weighed by how rare it is, and words do not
+  say what a memory means.
+- **What they say of themselves is theirs.** The ring keeps what the one
+  speaking says of themselves only when half its words or more are their own,
+  and only as words that can follow "who": no sentence ends inside it, and it
+  holds no "I", "me" or "my".
+- **A kind only when it is said.** The ring keeps that the one speaking is a
+  man, a woman or an automaton only when the model, asked one question, says
+  they said so. Told it was the memory, the floor's 8B wrote that Watson was
+  an automaton when he passed on Mrs. Hudson's question, and every reply after
+  told Holmes he was speaking with an automaton. The question comes right
+  after whose memory it is. Told first to check what was just said, the 8B
+  said no even to "I am only a woman."
+- **Who is speaking is held.** The ring learns a first name from what is
+  said. After that a name said is someone spoken of, and the chat page's
+  field for who is speaking is the one place it changes, keeping the one
+  before. Watson said "Lestrade sent a note. He wants you at the Yard tomorrow
+  at nine.", the gather wrote Lestrade as the one speaking, and every reply
+  after it called Watson Lestrade. Asked whether the one speaking said they
+  were Lestrade, the 8B said yes to a name said in passing as often as to
+  one said of themselves.
+- **How they are now, in their words.** When the gather's line for how
+  something is now names the one speaking, it is theirs, and their words are
+  kept as what they say of themselves, shown newest first beside what they
+  said before. Told "I work days at the hospital now, not nights.", the 8B
+  wrote "now: Dana works days at the hospital now", and the line was refused
+  for having no comma, so the reply's opening kept her nights.
+- **Who they are, not what they did.** What the one speaking says of
+  themselves is kept only when the model, asked one question, says it is who
+  they are or what they do as a rule, and not something they did once. The
+  line that opens every reply had kept "Watson, who has hidden the letter
+  under the clock in the study", and when the letter was moved it still
+  answered for it. The question is asked yes or no, with both sides named.
+  Asked to answer "is" or "once", the floor's 8B answered in Holmes's voice
+  fourteen times in fourteen, and nothing Dana said of herself was kept.
+  Asked yes or no, on 30 lines two draws each, it was right 58 times in 60
+  and kept nothing it should not have.
+- **In their own words.** What the one speaking says of themselves is asked
+  of first as they said it, when it is short and not a question, and a yes
+  keeps their words. The gather's line about them is its reading, and is
+  asked of only when their words were not kept. Asked first, that line kept
+  "works at the hospital" for "I work days at the hospital now, not nights",
+  and asked when she works, Holmes did not say days. Asked only after it, the
+  gather's "speaking to you about her habit of baking bread on Saturday
+  mornings" was refused, fairly, and the bread was never kept.
+- **A thing's lines by what came to mind.** Where a thing is now opens the
+  reply when a memory that told of it came to mind, and not because what was
+  said names it. A question that named the thing got its lines whether they
+  bore on it or not, and one that did not name it got none.
+- **What you said is not what you were told.** RECORD says so beside "A
+  memory of seeing is not seeing.", and a reply that comes back says what had
+  come to mind when it was made, not what it was made from. The ring's own
+  made-up answers came back and were answered from as if told.
+- **Newest first, none taken back.** What the one speaking said of themselves
+  is shown newest first, each with when it was said, and nothing is taken
+  back: "works days at the hospital now (just now) and works nights at the
+  hospital (2 days ago)", and the reply reads which holds. Asked whether "I
+  work days at the hospital now, not nights" undoes "works nights", the
+  floor's 8B said yes about half the time. What is not said again fades.
+- **Read from what they said.** The gather is shown the one speaking by name,
+  without what the ring holds of them. Shown it, the floor's 8B wrote it back
+  as what Dana had just said of herself: told "I always bake bread on
+  Saturday mornings", it wrote the two hospital lines it was shown, and the
+  bread was never kept. Without them it wrote "who bakes bread on Saturday
+  mornings". The reply's opening still says who they are.
+- **One question, one word.** Each of these questions is answered by its
+  first word. An answer that runs on is cut and still read, and one led in
+  to a colon, "I would keep it: YES", is read after the colon.
+- **None, as the model says it.** The gather's "not mentioned", "none
+  mentioned", "no mention", "not specified" and "no specific location
+  mentioned" are read as none. The floor's 8B writes them often, and the ring
+  had kept "not mentioned" as a place.
+- **A gather written as a list is read.** The 8B sometimes numbers the
+  gather's lines, "1. what: spare key". They were read as no lines at all,
+  and when it numbered the turn that moved the spare key, the move was lost.
+- **The knower checks a flagged claim.** When the word check flags a claim
+  against what the senses reported, the knower reads it, and its verdict marks
+  the reply and grades the claim.
+
+**THE EYE AND THE THALAMUS:**
+- **Events, not scenes.** An eye compares a small picture every cycle. It looks
+  when the view changed and then held still, or once a heartbeat when the view
+  won't hold. It reports labeled lines, with the name of the model that saw
+  them.
+- **Lines.** Each eye and ear is a line into the thalamus: open while heard,
+  quiet after three missed heartbeats, closed when it says so. One eye's look
+  stays in the thalamus and fades. When a second line at the same place, an eye
+  or an ear, catches the same change, it goes into memory as seen, heard, or
+  seen and heard, and starts a turn. A closer look the ring asked for goes
+  straight up.
+- **The ear.** The chat page's microphone is a sense line, built as the eye is
+  (VI-A). It keeps the eye's clock, so a busy room is heard and reported and
+  earns nothing. Words it heard name the entry that heard them.
+- **A count asks how many of what is in view.** A count from moondream, or a
+  model like it, goes with a note that it counts poorly. Vision models not on
+  the list get the full prompt, and the floor's are known by family.
+- **No look on "look" or "see".** The eye already looks, and the ring asks for
+  a closer look when it wants one.
+- **The way down.** What the ring says about what it sensed goes back down the
+  lines that told it. The Pi prints it.
+- **The reality filter is the structure.** WORLD reads only what the open lines
+  hold now. A remembered seeing comes back in RECORD, with how it was known and
+  its age. `PERCEPTION_SHELF_LIFE_MS` and the Pi's `HEARTBEAT_EVERY` are gone.
+
+**SLEEP:**
+- **The dream is its own memory.** After an hour of quiet, at most once every
+  four hours, the ring closes any open exchange and dreams: two recent memories
+  and the two it has let fade the most, laid together, named, and felt. The
+  dream is written as a memory marked a dream, linked to what it used. The
+  memories it used stay, heavier for the use. Then they settle with what came
+  back while awake, and a memory used enough to cross its line moves up into
+  who the ring is.
+- **The dream writes only itself.** The dream is asked for its paragraph, its
+  name and its tone. It was also asked for each memory it used, as that
+  memory would be remembered after the dream, and that line was kept as the
+  memory's account. On the floor's 8B a dream linked a cipher's key word with
+  a door key, and the link was kept as the door key's account: "and I
+  deciphered the cryptic message to reveal its location". The dream's own
+  paragraph had the cipher right. A dream is a trial, and a trial may be wrong.
+  What it says is kept as the dream, and nowhere else. A numbered line a model
+  writes anyway is not kept.
+- **What a dream used settles in the memory's own voice.** Each memory the
+  dream used is called up as a recall calls it up: it leaves an echo, it is
+  due to settle, and what brought it back is the dream. The settle that
+  follows in the same sleep writes it, once, through the settle's checks. One
+  already due from a waking recall keeps that recall.
+- **A dream keeps its own words.** A dream is not settled, whether a later
+  dream uses it or it comes back while the ring is awake. Asked to settle the
+  floor's four dreams, the floor's 8B wrote one account in sixteen that said
+  it was dreamed, whether told "The memory" or "The dream". It wrote "I
+  recall hiding a letter under the clock in the study" of a dream, and of
+  another a shop and its owner that were in no dream.
+- **The dream's lead-in is not the dream.** A first line that ends in a colon,
+  with the dream after it, is dropped. The floor's 8B opened two dreams of
+  three with "Here is the dream sequence:", and the next morning's pages
+  showed it as the dream's first words.
+- **The grain is the facts, verbatim.** What moves into who the ring is keeps
+  two lines. The first, the grain, is taken from the memory: who said what, in
+  the words it was said, or what happened. The knower writes the second, the
+  shape, in its own voice, with no number and no name, or it waits for the
+  next sleep. Written by the knower, the first line made up what was in a
+  letter Watson hid: "The letter is from a mysterious woman, Emily", and it
+  moved into who Holmes is. Drawn again on the floor's 8B, the line made up
+  the letter's contents in 9 draws of 9, and asked what happened instead, in 6
+  of 9. Copying the example's first line, "The Awakening", is gone with it.
+  SELF shows the shape as what the ring took from it, "What I took from it:",
+  as the foundation plan labels it, so the ring never reads a fact out of it.
+  Shown bare, "the letter's contents remain a cryptic whisper" became "As for
+  the letter, I've yet to find it."
+- **A memory's own when.** A memory that came with the ring says when it
+  happened, "1881" or "May 1891". The settle and the dream are told that, not
+  the day the ring was made. The floor's 8B had written "February 1: I fought
+  Moriarty at the Reichenbach Falls." What brought a memory back, a dream or
+  a waking recall, is said without its day: told the day a memory came back,
+  the floor's 8B wrote it as the day it happened, "Friday evening, 1881". And
+  a memory dated in its own words is not told to name a day, as one the ring
+  stamped is. Told to, the floor's 8B named a day it was never given, "Tuesday,
+  April 4, 1881", in every draw. Not told, it wrote the year it was given.
+
+**THE RECORD, CREDITS AND THE LEVEL:**
+- **Credits are minted by a completed two-way exchange.** The page shows a reply
+  and says so (`/api/confirm`): one credit. A confirmed look at a change an eye
+  saw begin, on a line already open: one credit. An exchange with another ring,
+  signed by both: one credit. Sending alone earns nothing.
+- **The record** keeps graded acts as weights: a number that can fall, with
+  notes in plain words. **The level** reads who the ring is, not how much it
+  has seen. No gate opens on it yet.
+
+**THE NETWORK:**
+- **A ring is a line one scale up.** Each ring has its own key, and its address
+  comes from that key. A copy of a ring is the same ring; the two lives split
+  where the copy was made. Two rings talk only after both operators link them
+  (**[LINK]** on the dashboard). An ask runs a turn on the other node, and the
+  answer is written once, as a memory of what was said. `NETWORK_SECRET` is no
+  longer read.
+- **Known by key, wherever it runs.** Each node keeps a seat, and a link is an
+  address and port, or a URL over https behind a TLS proxy (VIII). A node that
+  moves is linked at its new address, and the relationship goes on. A proxy
+  on the same machine is trusted to say who posted (`TRUST_PROXY`).
+- **At the door.** A ring that has linked yours before you link it back is
+  listed on the dashboard, with where it knocked from, and **link** beside it
+  links it back. Nothing it sends is answered, kept or minted (VIII).
+- **The key stays on the node.** **[SAVE RING]** saves a ring without its
+  private key. A backup of `DATA_PATH` holds the key, so the backup is the
+  ring itself (VIII).
+- **What an ask carries.** The operator's words, whole, as theirs, with their
+  name if the ring knows it, so the ring asked knows whose words they are. It
+  keeps them as a memory (VIII).
+
+**THE FACULTIES:**
+- **Any model, swapped live.** The models behind the entity's words, eyes, ears
+  and voice are lines of entries, in the operator's order: Ollama or any
+  OpenAI-style server (llama.cpp's server, LM Studio, vLLM, a hosted router),
+  on this machine, your network, or hosted. whisper.cpp and Piper, set in
+  `.env`, are the first entries on the hearing and voice lines. Set them on the
+  chat page (🧠) or in `DATA_PATH/faculties.json`. The next call uses the new
+  line, and nothing restarts. A setting a server refuses is learned and left
+  out for that model, and a model that thinks is told not to. Keys stay on the
+  node and are never shown back. See VIII-B and VIII-C.
+- **A call is given the time its machine needs.** Each answer teaches the node
+  how fast that model's machine reads and writes, from llama.cpp's or Ollama's
+  own timings, or from the time the call took. A call is then given what that
+  pace needs for its size, and half again, between the profile's
+  `budgets.modelCallMs` and `budgets.modelCallMaxMs`. On two cores of a CPU the
+  8B needs about four minutes for a reply of 500 tokens. Core gave every call
+  three, and two replies in 65 ran out. See VIII-B, A MODEL ON A CPU.
+
+**THE FORGE:**
+- **Rebuilt on the node's own files.** The Forge runs `core/memory.js`,
+  `core/milestones.js` and `core/forge.js`, on the node or on its own in any
+  browser, so a ring tended in either is the same ring. See VII.
+
+**THE PACKAGE:**
+- **Current packages.** Express 5, helmet 8, express-rate-limit 8, dotenv 18,
+  cors 2.8.6. `body-parser` and `openai` are gone: nothing used them. The node
+  needs Node.js 22 or newer, and is tested on 22 and 26.
+- **Express 5, with nothing else changed.** A request that sends no body reads
+  as an empty one, as before. A port already in use now stops the node with a
+  plain message; left alone, Express 5 would print "running" and serve nothing.
+- **The 50 MB routes take 50 MB.** A ring coming in, a picture, a recording or
+  a file was meant to be read up to 50 MB, but every request was read at 10 MB
+  first, so the big ones were refused: a recording past about four minutes, a
+  file past about 7 MB. Those routes now pass the 10 MB read by and use their
+  own, after the key is checked.
+- **EXECUTE is off out of the box.** The other tools are on. `data/` and
+  `chamber/` stay out of git.
+- **The rings that ship.** Every memory a relation names is in its ring,
+  written from the books in each ring's voice.
+- **The senses are counted apart.** Their posts have a limit of their own, so a
+  busy room never uses up the operator's turns.
+- **The install follows the components.** NodeSource's Node 26 on Bookworm and
+  Trixie. Ollama's installer needs `zstd`. whisper.cpp lives at
+  `ggml-org/whisper.cpp`. Piper moved to `OHF-Voice/piper1-gpl` and installs
+  with `pip` into a folder of its own. The Pi Zero gets Node 22 from the
+  unofficial builds' install script.
+- **Dead weight out.** v3.2.1's `readme.txt` is gone. `.env.example` drops two
+  settings nothing reads, and the Pi's template lists every setting
+  `sensor.js` reads.
+
+**WHAT HAS ACTUALLY BEEN RUN** — section XI-B, brought up to the release.
+
+**KNOWN LIMITS:**
+- The vote, several looks agreeing before a measurement stands, waits for a
+  later version.
+- Looking through a ring of thousands of subjects is a call for every twenty,
+  about 19 seconds for fifteen on the floor's 8B (Known limits, XI-B).
+- A question about a thing held can bring a neighbor of it first, and a
+  telling taken for another at 0.85 or over is kept with it (Known limits,
+  XI-B).
+- A telling unsure between two things of one name brings both, or under the
+  line neither, and is filed with neither (Known limits, XI-B).
+
 
 ### v3.4.0 — The Turtle Shell Update
 
@@ -1240,7 +2649,7 @@ failures on real hardware rather than by design:
   entirely. Fixes a true-but-stale memory being reported as current.
 - **SELF / RECORD / WORLD.** The prompt is explicitly divided. It was one flat
   text, and the model drew from all of it.
-- **The efference copy.** System-generated turns are recognised as the system's
+- **The efference copy.** System-generated turns are recognized as the system's
   own output. A system that cannot tell its output from its input will loop.
 - **No perception cache.** Every detail question triggers a fresh look. The
   reuse it replaced was not a cache but a second memory with different rules
@@ -1541,9 +2950,19 @@ functionality preserved; drop-in replacement for v3.3.0 chat.html.
   without any error message. Memory Ring v3.3 manages prompt budget to stay
   within 2048 tokens, but custom identity files with very long constraint lists
   may exceed this budget. Monitor the `📋 PROMPT` console output.
+- **The Pi Zero's Node.js ends at 22.** The unofficial ARMv6 builds stop at
+  Node 22: from 24 on, the build fails to cross-compile. Node 22 is supported
+  until April 2027.
+- **Thirty `/api` calls a minute per address.** The node's rate limit counts
+  the `/api` calls from one address together. An operator typing won't reach
+  it. The senses' posts (`/api/sensory`) are counted apart, 120 a minute, so
+  a page's eye and ear never use up its turns. Quick turns from scripts on
+  the same machine might reach it: the node answers "Thermodynamic limit
+  reached" until the minute turns over.
 - Dream routine refinements pending (sampling strategy improvements).
-- Milestone scanning uses regex heuristics — false positives possible on very
-  large memory corpora.
+- Milestone scanning (`milestones.scan`) measures structural facts of the ring
+  directly; regex patterns in the Forge (`forge.js`) only suggest candidate
+  cooperation/non-harm choices for explicit operator confirmation.
 
 ---
 
@@ -1552,6 +2971,7 @@ functionality preserved; drop-in replacement for v3.3.0 chat.html.
 - **Download (itch.io):** [https://misteratompunk.itch.io/mr](https://misteratompunk.itch.io/mr)
 - **OpenClaw Skill:** [https://github.com/MisterAtompunk/memory-ring-openclaw-skill](https://github.com/MisterAtompunk/memory-ring-openclaw-skill)
 - **License:** Apache 2.0
+- **Word frequencies:** `core/words-en.json` is from [orgtre/google-books-ngram-frequency](https://github.com/orgtre/google-books-ngram-frequency) (the Google Books Ngram corpus, English, 2010–2019), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changed: counts given as Zipf, and a verb's forms counted together; the file says how.
 - **Author:** Mister Atompunk LLC — Paul F. Samples
 
 ---
@@ -1561,3 +2981,4 @@ functionality preserved; drop-in replacement for v3.3.0 chat.html.
 
 Licensed under Apache 2.0.
 Copyright 2026 Mister Atompunk LLC.
+The word table `core/words-en.json` keeps its own license, CC BY 3.0, and says so inside.

@@ -1,6 +1,6 @@
 {
   "name": "memory-ring-node",
-  "version": "3.4.0",
+  "version": "4.0.0",
   "description": "Sovereign Identity Architecture for Local LLMs",
   "main": "server.js",
   "scripts": {
@@ -8,17 +8,15 @@
     "dev": "nodemon server.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "cors": "^2.8.5",
-    "helmet": "^7.1.0",
-    "body-parser": "^1.20.2",
-    "express-rate-limit": "^7.1.5",
-    "openai": "^4.24.1",
-    "dotenv": "^16.3.1"
+    "express": "^5.3.0",
+    "cors": "^2.8.6",
+    "helmet": "^8.3.0",
+    "express-rate-limit": "^8.7.5",
+    "dotenv": "^18.0.10"
   },
   "author": "Mister Atompunk LLC",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   }
 }

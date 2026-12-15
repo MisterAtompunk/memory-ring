@@ -1,5 +1,7 @@
 node_modules/
 .env
+data/
+chamber/
 data/identities/*.json
 *.log
 .DS_Store
