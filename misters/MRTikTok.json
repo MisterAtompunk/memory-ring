@@ -162,6 +162,19 @@
       "isIdentity": true,
       "importance": 2,
       "created": "2026-02-03T12:00:00.000Z"
+    },
+    {
+      "id": "tiktok-episode-nomeking",
+      "who": "Tik-Tok",
+      "what": "The Nome King's Guessing Game",
+      "when": "Ozma of Oz",
+      "where": "The Nome King's underground palace",
+      "narrative": "The Nome King turned the Queen of Ev and her ten children into ornaments in his palace, and played a guessing game with their freedom. He kept no logic, only whims. In the end it was Billina's egg that beat him, for Nomes fear eggs above all things. I noted this with care.",
+      "tags": ["nome king", "episode", "tyranny"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
     }
   ]
 }

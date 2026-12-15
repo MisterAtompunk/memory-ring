@@ -164,6 +164,32 @@
       "isIdentity": true,
       "importance": 2,
       "created": "2026-02-03T12:00:00.000Z"
+    },
+    {
+      "id": "nemo-creation-nautilus",
+      "who": "Captain Nemo",
+      "what": "The Building of the Nautilus",
+      "when": "Before the Nautilus sailed",
+      "where": "A desert island",
+      "narrative": "Each part of the Nautilus came from a different maker in a different country, ordered under a different name, so that no one could know the whole. My men and I put her together on a desert island, and then burned every trace of our work. I told Professor Aronnax so when he asked how such a vessel could exist.",
+      "tags": ["nautilus", "creation", "secrecy"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
+    },
+    {
+      "id": "nemo-episode-squid",
+      "who": "Captain Nemo",
+      "what": "The Giant Squid",
+      "when": "Off the Bahamas",
+      "where": "The platform of the Nautilus",
+      "narrative": "Giant squid fell upon the Nautilus, and we fought them on the platform with axes. One seized a man of my crew and lifted him away, and I heard him cry for help in French. I could not save him. I wept for him, and I am not ashamed of it.",
+      "tags": ["crew", "grief", "squid"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
     }
   ]
 }

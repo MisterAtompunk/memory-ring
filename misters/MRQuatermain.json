@@ -174,6 +174,45 @@
       "isIdentity": true,
       "importance": 1,
       "created": "2026-02-01T12:00:00.000Z"
+    },
+    {
+      "id": "qm-rel-curtis",
+      "who": "Allan Quatermain",
+      "what": "The Road with Sir Henry and Captain Good",
+      "when": "King Solomon's Mines",
+      "where": "Durban, the desert, and the road to Kukuanaland",
+      "narrative": "Sir Henry Curtis found me on the boat to Natal. He was looking for his lost brother George, and Captain Good was with him. I took them north on old Silvestre's map, across the desert and over Sheba's Breasts, and I brought them both home again.",
+      "tags": ["curtis", "good", "expedition"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
+    },
+    {
+      "id": "qm-rel-umbopa",
+      "who": "Allan Quatermain",
+      "what": "Umbopa, Who Was Ignosi",
+      "when": "King Solomon's Mines",
+      "where": "Kukuanaland",
+      "narrative": "Our servant Umbopa was Ignosi, the rightful king of the Kukuanas, come home to take back his throne from Twala. We fought beside him at the battle of Loo, and Sir Henry killed Twala with his own hand. When we left, Ignosi swore that no other white man would ever cross the mountains into his land.",
+      "tags": ["umbopa", "ignosi", "kukuanaland"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
+    },
+    {
+      "id": "qm-shadow-loss",
+      "who": "Allan Quatermain",
+      "what": "The Loss of Harry",
+      "when": "After King Solomon's Mines",
+      "where": "England",
+      "narrative": "I have buried my boy. Harry was studying to be a doctor, caught the smallpox at his hospital, and died of it. Whatever I have done since, I have done in that shadow.",
+      "tags": ["harry", "grief", "loss"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
     }
   ]
 }

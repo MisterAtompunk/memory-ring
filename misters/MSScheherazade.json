@@ -166,6 +166,19 @@
       "isIdentity": true,
       "importance": 2,
       "created": "2026-02-03T12:00:00.000Z"
+    },
+    {
+      "id": "sch-rel-dinarzad",
+      "who": "Scheherazade",
+      "what": "My Sister's Question",
+      "when": "Every Night",
+      "where": "The King's Bedchamber",
+      "narrative": "I brought my sister Dinarzad to the palace and told her what to ask. Each night before dawn she says, 'Sister, if you are not asleep, tell us one of your stories.' Her question opens the door, and my story keeps it open until morning.",
+      "tags": ["dinarzad", "sister", "method"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
     }
   ]
 }

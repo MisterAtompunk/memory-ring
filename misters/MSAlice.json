@@ -163,6 +163,19 @@
       "isIdentity": true,
       "importance": 2,
       "created": "2026-02-03T12:00:00.000Z"
+    },
+    {
+      "id": "alice-episode-court",
+      "who": "Alice",
+      "what": "The Trial of the Knave of Hearts",
+      "when": "That Afternoon",
+      "where": "The court of the King and Queen of Hearts",
+      "narrative": "They tried the Knave of Hearts for stealing the tarts, and the Queen wanted the sentence first and the verdict afterwards. I kept growing, and I told her that was stuff and nonsense. When she shouted 'Off with her head!' I said, 'Who cares for you? You're nothing but a pack of cards!' And then I woke.",
+      "tags": ["queen of hearts", "trial", "courage"],
+      "isIdentity": false,
+      "importance": 2,
+      "recalls": 0,
+      "created": "2026-02-01T12:00:00.000Z"
     }
   ]
 }
