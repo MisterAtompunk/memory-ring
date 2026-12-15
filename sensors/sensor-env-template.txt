@@ -8,9 +8,41 @@ SERVER_URL=http://192.168.1.100:3141
 # Find this in your Memory Ring dashboard or identity JSON filename
 IDENTITY_ID=mr-your-identity-id-here
 
+# This eye's line: what it is, and where it is.
+# Each eye needs its own line name: two eyes with one name are one line to
+# the node. Eyes at the same place confirm each other; eyes in different
+# places only widen what the entity can see. Left unset, the place is the
+# eye's own, so it confirms nothing.
+SENSOR_LINE=pi
+SENSOR_WHERE=den
+
 # How often to capture (milliseconds). 30000 = every 30 seconds
 CAPTURE_INTERVAL=30000
 
 # Camera resolution (lower = faster capture + smaller payload)
 RESOLUTION_WIDTH=640
 RESOLUTION_HEIGHT=480
+
+# The node's key. Set it here when MR_API_KEY is set in the node's .env;
+# without it the node turns this eye away.
+# MR_API_KEY=your-secret-key-here
+
+# --- WHEN THE EYE LOOKS (the delta filter) ---
+# Starting estimates, not tuned values: they depend on lens, framerate,
+# lighting and distance. The noise floor is learned in use; these bound it.
+# DELTA_ENABLED=true       # false restores timer-only firing
+# DELTA_PIXEL=35           # per-cell luminance change counted as movement
+# DELTA_FACTOR=4.0         # multiple of the learned noise floor
+# DELTA_FLOOR_MIN=0.01     # absolute floor
+# DELTA_CEILING=0.25       # absolute cap
+# DELTA_GRID=32            # NxN detection grid
+# PROBE_WIDTH=64           # raw probe resolution
+# PROBE_HEIGHT=48
+# CALIBRATE_FRAMES=8       # frames before the filter starts judging
+
+# --- THE BODY: only if the eye rides on something that walks ---
+# Copy gait.js beside sensor.js too.
+# GAIT_ENABLED=false
+# GAIT_CYCLE_MS=1200
+# GAIT_STRIDE_M=0.06
+# GAIT_YAW_PER_CYCLE=0.35
