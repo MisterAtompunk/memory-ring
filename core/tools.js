@@ -14,8 +14,11 @@
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const faculties = require('./faculties');
+const { TIERS, tierOf } = require('./queries');
 
-const CHAMBER_DIR = path.resolve('./chamber');
+// Anchored to the repo root so scripts run from /core never spawn core/chamber/.
+const CHAMBER_DIR = path.resolve(__dirname, '..', 'chamber');
 
 // Ensure the chamber exists
 if (!fs.existsSync(CHAMBER_DIR)) {
@@ -58,24 +61,53 @@ const tools = {
      * FOCUS is excluded — it's handled client-side by the retina.
      */
     scan(response) {
-        // Use [\s\S]*? to capture everything, including newlines, non-greedily
-        const match = response.match(
-            /\[(READ|WRITE|LIST|SEARCH|FETCH|EXECUTE|SPEAK):\s*([\s\S]*?)\]/i
-        );
-        if (!match) return null;
-        
-        let args = match[2].trim();
-        
+        const text = String(response || '');
+        const open = text.match(/\[(READ|WRITE|LIST|SEARCH|FETCH|EXECUTE|VIEW):\s*/i);
+        if (!open) return null;
+
+        const start = open.index;
+        const argStart = start + open[0].length;
+        // Find the matching closing ']' while respecting nested brackets and
+        // double-quoted strings (so Python lists or JSON inside EXECUTE/WRITE
+        // never truncate at the first inner ']').
+        const findClose = (respectQuotes) => {
+            let depth = 1, inDouble = false, escaped = false;
+            for (let i = argStart; i < text.length; i++) {
+                const ch = text[i];
+                if (respectQuotes && inDouble) {
+                    if (escaped) { escaped = false; continue; }
+                    if (ch === '\\') { escaped = true; continue; }
+                    if (ch === '"') inDouble = false;
+                    continue;
+                }
+                if (respectQuotes && ch === '"') { inDouble = true; continue; }
+                if (ch === '[') depth++;
+                else if (ch === ']') {
+                    depth--;
+                    if (depth === 0) return i;
+                }
+            }
+            return -1;
+        };
+
+        let end = findClose(true);
+        if (end < 0) end = findClose(false);
+        if (end < 0) end = text.indexOf(']', argStart);
+        if (end < 0) return null;
+
+        const fullMatch = text.slice(start, end + 1);
+        let args = text.slice(argStart, end).trim();
+
         // Strip wrapping quotes if the LLM wrapped the ENTIRE argument block in them,
         // but preserve internal quotes for things like the WRITE command.
         if (args.startsWith('"') && args.endsWith('"') && !args.includes('CONTENT:')) {
             args = args.substring(1, args.length - 1);
         }
 
-        return { 
-            command: match[1].toUpperCase(), 
-            args: args, 
-            fullMatch: match[0] 
+        return {
+            command: open[1].toUpperCase(),
+            args,
+            fullMatch
         };
     },
 
@@ -309,6 +341,30 @@ tools.register('EXECUTE', async (code) => {
         });
     });
 }, 'Run Python code (5-second timeout, runs in chamber directory)');
+
+
+// --- VIEW: Inspect an image in the chamber through the sight line ---
+tools.register('VIEW', async (filename) => {
+    const filepath = safePath(filename);
+    if (!filepath) return '[ERROR: Invalid filename]';
+    if (!fs.existsSync(filepath)) return `[ERROR: File "${filename}" not found in chamber]`;
+
+    const stats = fs.statSync(filepath);
+    if (stats.size > 10 * 1024 * 1024) {
+        return `[ERROR: Image too large (${(stats.size / (1024 * 1024)).toFixed(1)}MB). Max 10MB.]`;
+    }
+
+    const imageBase64 = fs.readFileSync(filepath).toString('base64');
+    const { words, report } = await faculties.call('see', {
+        text: entry => TIERS[tierOf(entry)].foveal('Describe what you see in this image accurately and concisely.'),
+        images: [imageBase64]
+    });
+    if (!report || !report.ok) {
+        return `[VIEW ERROR: ${(report && report.error) || 'vision model unavailable'}]`;
+    }
+    const desc = String(words || '').trim();
+    return desc || '[VIEW: The vision model returned no description]';
+}, 'Look at an image file in your chamber through your vision model');
 
 
 module.exports = tools;

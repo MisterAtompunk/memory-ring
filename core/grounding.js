@@ -24,7 +24,12 @@
  * TWO STAGES, because the model pass is expensive:
  *   1. Mechanical. Sentences that make visual assertions must be covered by the
  *      source. Cheap, deterministic, no call. Catches the blatant case.
- *   2. Model, neutral-framed, only if stage 1 is suspicious.
+ *   2. Model, neutral-framed, only if stage 1 is suspicious. The word check
+ *      crosses the threshold; the knower reads the flagged sentences against
+ *      what was reported and makes the call. Its verdict is the verdict: the
+ *      mark under the reply and the claim's grade both follow it. It also takes
+ *      the call off exact word match: "a mug" against "a cup". An answer it
+ *      can't read, or no answer, leaves the word check's verdict standing.
  *
  * MARK, DO NOT BLOCK. A suppressed observation and an absent one are different
  * conditions, and only one is worth investigating later.
@@ -215,7 +220,19 @@ function stem(w) {
  * is cured by not letting the identity block be the highest-probability source
  * of nouns when the task is describing a hand.
  */
-function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '' } = {}) {
+// --- WHAT THE ENTITY SAYS IT SEES ---
+// A turn the first activation read as told, and not as seen, is not about the
+// feed. A deduction names a room and a hand without saying either is in front
+// of the entity: "He will leave it where no searcher thinks to look, which is
+// very often in plain sight, among the ordinary papers of the room" was read
+// against a camera on the desk, marked, and kept out of identity (the
+// simulated evening, Nov 9). On such a turn (`seenOnly`) the check reads only
+// the sentences where the entity says it sees something itself, with their
+// colors and materials. A made-up seeing is still caught there. Anywhere else
+// it reads as below.
+const SAID_SEEN = /\b(?:I|I'm|I've|I\s+am|I\s+have)\s+(?:(?:can|could|now|just|still|also|clearly|been)\s+)*(?:see|seeing|saw|seen|notice|noticing|noticed|observe|observing|observed|spot|spotted|perceive|perceiving|watch|watching|make\s+out|look(?:ing)?\s+at)\b|\bin\s+front\s+of\s+me\b|\bbefore\s+my\s+eyes\b/i;
+
+function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '', seenOnly = false } = {}) {
     const src = new Set(words(sources.join(' ')).map(stem));
 
     // A word only counts as self-leak if its presence in the identity block is
@@ -234,7 +251,10 @@ function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '' 
         .filter(Boolean);
 
     const flagged = [];
+    let checked = 0;   // sentences that made a claim about the world and were checked
     for (const s of sentences) {
+        // On a told turn, only what the entity says it sees (above).
+        if (seenOnly && !SAID_SEEN.test(s)) continue;
         // --- ATTRIBUTES ARE CHECKED FIRST AND UNCONDITIONALLY ---
         // Measured failure: "The key is of moderate size with a subtle
         // curvature, and the brass casing is worn at the teeth." Both `brass`
@@ -270,6 +290,7 @@ function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '' 
         if ((INTERROGATIVE.test(s.trim()) || SPECULATIVE.test(s)) && !attrsHere.length) continue;
         const w = words(s).map(stem);
         if (w.length < 4) continue;             // too short to judge
+        checked++;
         const hits = w.filter(x => src.has(x)).length;
         const coverage = hits / w.length;
 
@@ -292,6 +313,8 @@ function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '' 
             const invented = novel.filter(x => !self.has(x));
             flagged.push({
                 sentence: s.slice(0, 160),
+                // The sentence whole, for the knower to read (stage 2).
+                said: s,
                 coverage: +coverage.toFixed(2),
                 attributes: unsupportedAttrs,
                 novel: novel.slice(0, 8),
@@ -305,7 +328,10 @@ function mechanicalCheck(response, sources, { minCoverage = 0.34, selfText = '' 
     }
     // How thin was the source? One character of data cannot support a paragraph.
     const srcWords = words(sources.join(' ')).length;
-    return { flagged, sourceWords: srcWords, sentences: sentences.length };
+    // How many claims were checked, as well as which were flagged: a reply
+    // that checked some and flagged none held, and one that made no claim
+    // about the world was never graded at all.
+    return { flagged, checked, sourceWords: srcWords, sentences: sentences.length };
 }
 
 /**
@@ -352,28 +378,45 @@ async function check(response, sources, llm = null, opts = {}) {
     const result = {
         method: 'mechanical',
         sourceWords: mech.sourceWords,
+        checked: mech.checked,
         flagged: mech.flagged,
         selfLeak: leaks,
         grounded: mech.flagged.length === 0
     };
     // Only pay for a model call when the cheap stage is already suspicious.
+    // The knower reads what the word check flagged, not the whole reply: a
+    // greeting or a deduction beside the claim is not a claim about the feed.
     if (mech.flagged.length && llm) {
         try {
+            const claim = mech.flagged.map(f => f.said || f.sentence).join('\n');
             const raw = await llm.complete(
                 auditPrompt(),
-                `SOURCE DATA:\n${sources.join('\n')}\n\nCLAIM:\n${response}`,
-                { temperature: 0.0, maxTokens: 250 }
+                `SOURCE DATA:\n${sources.join('\n')}\n\nCLAIM:\n${claim}`,
+                { temperature: 0.0, maxTokens: 250, kind: 'audit' }
             );
             const audit = parseAudit(raw);
-            result.method = 'model';
-            result.grounded = audit.grounded;
-            result.unsupported = audit.unsupported;
-            if (audit.unparsed) result.unparsed = audit.unparsed;
+            if (audit.grounded === true) {
+                // The knower read the flagged sentences as supported. The
+                // word check's flags are kept as what it cleared.
+                result.method = 'model';
+                result.grounded = true;
+                result.cleared = mech.flagged;
+                result.flagged = [];
+                result.selfLeak = [];
+            } else if (audit.grounded === false) {
+                result.method = 'model';
+                result.grounded = false;
+                result.unsupported = audit.unsupported;
+            } else {
+                // Unread: the word check's verdict stands. "..." is the
+                // adapter's word for a call nobody answered.
+                result.unread = audit.unparsed && audit.unparsed !== '...' ? audit.unparsed : 'no answer';
+            }
         } catch (e) {
-            result.auditError = String(e.message || e);
+            result.unread = String(e.message || e);
         }
     }
     return result;
 }
 
-module.exports = { check, mechanicalCheck, parseAudit, auditPrompt };
+module.exports = { check, mechanicalCheck, parseAudit, auditPrompt, stem };   // stem: the mind reads words by it too

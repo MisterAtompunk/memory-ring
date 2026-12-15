@@ -26,7 +26,7 @@
 // Verbs measured to work on moondream: DESCRIBE, EXAMINE, COUNT, READ.
 // Verbs measured to return EMPTY: DETERMINE, IDENTIFY, and any question form.
 const QUERIES = {
-    count:  "Count the fingers being held up.",
+    count:  "Count the people and things in view, and say how many of each.",
     object: "Describe the object the person is holding.",
     text:   "Read any text visible in the image.",
     colour: "Describe the colours of the object the person is holding.",
@@ -84,4 +84,55 @@ function resolve(word) {
     return null;
 }
 
-module.exports = { QUERIES, ALIASES, resolve };
+// --- PROMPT TIERS, HELD BY THE NODE (-ba) ---
+// The page's eye chose its words by the vision model's name, once, when it
+// opened. With the sight line live, the model that answers a look can change
+// while the eye is open, so the words are chosen here, per look, by the entry
+// that answers: the client never holds a copy of the query text. Moved
+// unchanged from retina.js. The floor's models, moondream and its like, are
+// listed by family, the part of the name before the tag, so a new tag lands
+// where the family is. A model not listed gets the full prompt: the design
+// scales up from the floor, and a wrong guess fails safe, since plain prose
+// is kept as what is happening and an empty answer is a failed look the log
+// names. An entry in faculties.json can still name its own tier.
+const TIERS = {
+    full: {
+        peripheral: `You are the retina of a persistent entity. Extract what matters for memory, not description.
+        [presence]: who is here
+        [activity]: what is happening
+        [context]: where/when markers
+        [why]: tone/opportunity
+        One line each. Terse.`,
+        foveal: (query) => `Look closely at this image and answer this specific query accurately: ${query}. Be concise and factual.`
+    },
+    standard: {
+        peripheral: `Briefly describe: who is present, what is happening, the setting, and any notable objects or changes.`,
+        foveal: (query) => `Look at this image and answer: ${query}`
+    },
+    minimal: {
+        peripheral: `Describe what you see in this image.`,
+        foveal: (query) => `${query}`
+    }
+};
+const TIER_MAP = {
+    'llava': 'full',
+    'llava:7b': 'full',
+    'llava:13b': 'full',
+    'llava:34b': 'full',
+    'llava-llama3': 'full',
+    'moondream': 'standard',
+    'moondream:latest': 'standard'
+};
+/** The tier an entry's words come in: its own, or its model's, or its
+ *  family's, or full. The family is the name before the tag, after any path:
+ *  "moondream:v2" and "library/moondream" are both moondream. */
+function tierOf(entry) {
+    const own = entry && entry.tier;
+    if (own && TIERS[own]) return own;
+    const model = String((entry && entry.model) || '').trim().toLowerCase();
+    if (TIER_MAP[model]) return TIER_MAP[model];
+    const family = model.split(':')[0].split('/').pop();
+    return TIER_MAP[family] || 'full';
+}
+
+module.exports = { QUERIES, ALIASES, resolve, TIERS, TIER_MAP, tierOf };
