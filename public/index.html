@@ -19,6 +19,8 @@
         .memory-item { border-left: 3px solid #4fc3f7; padding: 10px; margin-bottom: 10px; background: rgba(255,255,255,0.02); }
         .memory-item.identity { border-color: #ffd700; }
         .memory-item.dream { border-color: #9c27b0; }
+        .memory-item.echo { border-left-style: dashed; opacity: 0.6; }
+        .memory-item.waits { border-left: 3px dotted #ffd700; }
         .status-bar { display: flex; gap: 20px; font-size: 0.9em; opacity: 0.8; margin-bottom: 20px; }
         
         /* Hidden file input */
@@ -28,13 +30,14 @@
 <body>
     <div class="container">
         <header>
-            <div><h1>Memory Ring Node</h1><small id="mrVersion">// MONOLITH CORE</small></div>
+            <div><h1>Memory Ring Node</h1><small id="mrVersion">// CORE</small></div>
             <div style="display: flex; align-items: center;">
                 <select id="identitySelect" onchange="loadIdentity()"><option>Scanning...</option></select>
                 
                 <input type="file" id="soulInput" accept=".json" onchange="importSoul(this)">
                 <button onclick="document.getElementById('soulInput').click()" class="import-btn" title="Import JSON File">📥 LOAD RING</button>
                 <button onclick="exportSoul()" class="export-btn" title="Export JSON File">📤 SAVE RING</button>
+                <button onclick="location.href='forge.html'" title="The Forge: make and tend rings" style="margin-left: 10px;">⚒ FORGE</button>
                 <button onclick="location.reload()" style="margin-left: 10px;">↻</button>
             </div>
         </header>
@@ -45,7 +48,7 @@
         <div id="mainInterface">
             <div class="status-bar">
                 <span id="statId">ID: --</span>
-                <span id="statCredits">Credits: 0</span>
+                <span id="statNumber" title="Nothing measured yet.">Number: —</span>
                 <span id="statMemories">Memories: 0</span>
                 <span id="statDream">Last Dream: --</span>
             </div>
@@ -67,9 +70,10 @@
                 <div class="panel" style="border-color: #00ff00;">
                     <h3 style="color: #00ff00;">Synaptic Network</h3>
                     <p id="networkStatus">Status: ISOLATED</p>
+                    <p id="networkAddress" style="font-size:0.75em; opacity:0.7; word-break:break-all;"></p>
                     <div style="display:flex; gap:5px;">
-                        <input type="text" id="targetIP" placeholder="Target IP" style="border-color: #00ff00;">
-                        <button onclick="connectToPeer()" style="background: #00ff00; color: #000;">LINK</button>
+                        <input type="text" id="targetIP" placeholder="address:port, or https://…" title="A node on your network: its address and port. A node behind a TLS proxy or a tunnel: its URL." style="border-color: #00ff00;">
+                        <button onclick="linkHost()" style="background: #00ff00; color: #000;">LINK</button>
                     </div>
                     <div id="peerList" style="margin-top:10px; font-size:0.8em;"></div>
                 </div>
@@ -86,7 +90,7 @@
             const res = await api.listIdentities();
             const select = document.getElementById('identitySelect');
             select.innerHTML = '';
-            if (res.identities && res.identities.length > 0) {
+            if (res && res.identities && res.identities.length > 0) {
                 res.identities.forEach(id => {
                     const opt = document.createElement('option');
                     opt.value = id.id; opt.text = `${id.name} (${id.id})`; select.add(opt);
@@ -109,7 +113,9 @@
             reader.onload = async (e) => {
                 try {
                     const json = JSON.parse(e.target.result);
-                    if(!confirm(`Import Identity: ${json.name || 'Unknown'}? This will overwrite if ID matches.`)) return;
+                    // A ring carries its name inside `identity`.
+                    const ringName = json.identity?.name || json.name || json.id || 'this ring';
+                    if(!confirm(`Import Identity: ${ringName}? This will overwrite if ID matches.`)) return;
                     
                     const res = await api.importIdentity(json);
                     
@@ -148,7 +154,7 @@
                 const url = URL.createObjectURL(blob);
 
                 // Build filename: memory-ring-{name}-{shortId}-{date}.json
-                const name = (data.name || 'unknown').toLowerCase().replace(/[^a-z0-9]/g, '-');
+                const name = (data.identity?.name || data.name || 'ring').toLowerCase().replace(/[^a-z0-9]/g, '-');
                 const shortId = data.id ? data.id.substring(0, 8) : 'no-id';
                 const date = new Date().toISOString().split('T')[0];
                 const filename = `memory-ring-${name}-${shortId}-${date}.json`;
@@ -177,42 +183,108 @@
             const res = await api.getIdentity(id);
             const data = res.data;
             document.getElementById('statId').innerText = `ID: ${data.id}`;
-            document.getElementById('statCredits').innerText = `Credits: ${data.credits}`;
+            // The ring's credits, then the number as a rate ("—" when nothing
+            // has been measured lately) and the level. On hover: what each
+            // scale has earned, and the notes.
+            const number = document.getElementById('statNumber');
+            const credits = typeof res.credits === 'number' && isFinite(res.credits) ? res.credits : 0;
+            const rate = typeof res.number === 'number' && isFinite(res.number) ? res.number.toFixed(2) : '—';
+            number.innerText = `Credits: ${credits} · Number: ${rate}${res.level ? ` · ${res.level}` : ''}`;
+            number.title = [res.ledger, res.notes].filter(Boolean).join('\n') || 'Nothing measured yet.';
             document.getElementById('statMemories').innerText = `Memories: ${data.memories.length}`;
             document.getElementById('statDream').innerText = `Last Dream: ${timeAgo(data.lastDream)}`;
             // Dream Status
             const dreamStat = await api.getDreamStatus(id);
-            document.getElementById('dreamEligibility').innerText = dreamStat.canDream ? "READY" : "Resting";
+            if (dreamStat && !dreamStat.error) {
+                document.getElementById('dreamEligibility').innerText = dreamStat.canDream ? "READY" : "Resting";
+                const ms = dreamStat.nextDreamEligible ? (new Date(dreamStat.nextDreamEligible) - Date.now()) : 0;
+                const mins = Math.max(0, Math.ceil(ms / 60000));
+                document.getElementById('dreamTimer').innerText = dreamStat.canDream
+                    ? "Now"
+                    : mins > 0 ? `in ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`}`
+                    : "Waiting for new memories";
+            }
             renderMemories(data.memories);
         }
 
+        // The node's own ring on the network: its address, the hosts its
+        // operator linked, and each relationship, with how its line stands.
+        // A ring answers only rings its operator linked: both operators link.
+        // Above them, the rings at the door: their operators linked this
+        // ring, and they wait for this operator to link back (AT THE DOOR, in
+        // core/network.js). What a ring at the door calls itself is a
+        // stranger's words, so the page shows it as text.
+        const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const ago = at => {
+            const s = Math.max(0, Math.round((Date.now() - new Date(at)) / 1000));
+            return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+        };
+        let peersLooking = true;   // false once the node refuses the page's key
         async function loadPeers() {
             const res = await api.getPeers();
+            if (res && res.error && /Unauthorized/.test(res.error)) peersLooking = false;
+            // A call that failed, or was over the page's limit, leaves the panel as it was.
+            if (!res || res.error) return;
             const list = document.getElementById('peerList');
             const status = document.getElementById('networkStatus');
-            if (!res || !res.peers || res.peers.length === 0) {
-                status.innerText = "Status: ISOLATED";
-                list.innerHTML = '<div style="opacity:0.5">No active synapses.</div>';
-                return;
-            }
-            status.innerText = `Status: CONNECTED (${res.peers.length})`;
-            list.innerHTML = res.peers.map(p => `<div><strong>${p.name}</strong> <small>(${p.ip})</small></div>`).join('');
+            document.getElementById('networkAddress').innerText = res && res.address ? `This ring: ${res.address}` : '';
+            const links = (res && res.links) || [], lines = (res && res.lines) || [], rels = (res && res.relationships) || [];
+            const knocks = (res && res.knocks) || [];
+            const open = lines.filter(l => l.state === 'open').length;
+            status.innerText = (links.length ? `Status: ${open} open of ${links.length} linked` : 'Status: ISOLATED') +
+                (knocks.length ? ` · ${knocks.length} at the door` : '');
+            const knockRows = knocks.map(k => `<div><strong>${esc(k.name)}</strong> <small>${esc(String(k.address ?? '').slice(0, 10))}… · from ${esc(k.host)} · ${esc(ago(k.at))}</small> ` +
+                `<a href="#" onclick="linkTo(${esc(JSON.stringify(String(k.host ?? '')))}); return false;" style="color:#00ff00;">link</a></div>`);
+            const door = knockRows.length ? `<div style="opacity:0.7;">At the door</div>${knockRows.join('')}<div style="margin-bottom:6px;"></div>` : '';
+            if (!links.length && !rels.length) { list.innerHTML = door || '<div style="opacity:0.5">No links yet.</div>'; return; }
+            const lineOf = r => lines.find(l => l.address === r.address && l.host === r.host) || lines.find(l => l.address === r.address);
+            const relRows = rels.map(r => {
+                const l = lineOf(r);
+                return `<div><strong>${esc(l ? l.handle : r.name)}</strong> ${esc(r.name)} · ${esc(l ? l.state : 'no line')} · ${r.weight}` +
+                    `${r.trusted ? ' · trusted' : ''} · ${r.exchanges} exchange${r.exchanges === 1 ? '' : 's'}${r.split ? ' · a copy' : ''} <small>(${esc(r.host || '')})</small></div>`;
+            });
+            const linkRows = links.map(l => `<div><small>${esc(l.host)} · ${esc(l.state)}${l.address ? ` · ${esc(String(l.address).slice(0, 10))}…` : ''}</small> ` +
+                `<a href="#" onclick="unlinkHost(${esc(JSON.stringify(String(l.host ?? '')))}); return false;" style="color:#00ff00;">unlink</a></div>`);
+            list.innerHTML = door + relRows.join('') + (linkRows.length ? `<div style="margin-top:6px; opacity:0.7;">Links</div>${linkRows.join('')}` : '');
+        }
+        // The panel looks again while the page is open and in view, so a ring
+        // at the door shows without a reload.
+        setInterval(() => { if (peersLooking && document.visibilityState === 'visible') loadPeers(); }, 30000);
+
+        async function linkHost() {
+            const host = document.getElementById('targetIP').value.trim();
+            if (!host) return alert("Enter a host, as address:port, or a URL");
+            await linkTo(host);
+        }
+        // A host typed in, or the host a ring at the door knocked from.
+        async function linkTo(host) {
+            const res = await api.link(host);
+            if (!res || !res.success) return alert("Failed: " + ((res && res.error) || 'no answer'));
+            alert(res.state === 'linked' ? `Linked: ${res.name || host}` : res.state === 'waiting'
+                ? `${res.name || host} hasn't linked this ring yet. When its operator links back, the link completes.`
+                : `Not linked: ${res.reason || res.state}`);
+            loadPeers();
         }
 
-        async function connectToPeer() {
-            const ip = document.getElementById('targetIP').value;
-            if (!ip) return alert("Enter IP");
-            const res = await api.connectToPeer(ip);
-            if (res.success) { alert("Linked!"); loadPeers(); } else { alert("Failed: " + res.error); }
+        async function unlinkHost(host) {
+            await api.unlink(host);
+            loadPeers();
         }
 
         function renderMemories(mems) {
             const container = document.getElementById('memoryList');
             container.innerHTML = '';
-            mems.slice().reverse().slice(0, 10).forEach(m => {
+            mems.slice().reverse().slice(0, 10).forEach(memory => {
                 const div = document.createElement('div');
-                div.className = `memory-item ${m.isIdentity ? 'identity' : ''} ${m.tags?.includes('dream') ? 'dream' : ''}`;
-                div.innerHTML = `<strong>${m.what}</strong> <small>(${m.when})</small><br>${m.narrative}<br><span class="tags">[${m.tags?.join('] [')}]</span>`;
+                // An echo is an earlier version, fading, and is shown as one. A
+                // memory waiting for sleep to say whether it joins who the ring is
+                // is edged in gold, dotted.
+                div.className = `memory-item ${memory.isIdentity ? 'identity' : ''} ${memory.tags?.includes('dream') ? 'dream' : ''} ${memory.echoOf ? 'echo' : ''} ${memory.waits && !memory.isIdentity ? 'waits' : ''}`;
+                // A memory's words are shown as words, never run as the page's
+                // own: a linked ring's answer is kept whole.
+                const m = { what: esc(memory.what), when: memory.when ? esc(memory.when) : '', narrative: esc(memory.narrative),
+                            tags: (Array.isArray(memory.tags) ? memory.tags : []).map(esc) };
+                div.innerHTML = `<strong>${m.what}</strong>${m.when ? ` <small>(${m.when})</small>` : ''}<br>${m.narrative}<br><span class="tags">[${m.tags.join('] [')}]</span>`;
                 container.appendChild(div);
             });
         }
@@ -225,7 +297,7 @@
                 narrative: document.getElementById('memNarrative').value,
                 when: new Date().toISOString().split('T')[0]
             };
-            const tags = document.getElementById('memTags').value.split(',').map(t=>t.trim());
+            const tags = document.getElementById('memTags').value.split(',').map(t => t.trim()).filter(Boolean);
             const isId = document.getElementById('memIsIdentity').checked;
             await api.writeMemory(id, fields, tags, isId);
             loadIdentity();
@@ -233,9 +305,9 @@
 
         async function triggerDream() {
             const id = document.getElementById('identitySelect').value;
-            if(!confirm("Consumes credits. Proceed?")) return;
+            if(!confirm("Dream now, outside the node's own hours? The dream lays recent memories over the faintest ones and keeps what it finds.")) return;
             const res = await api.triggerDream(id);
-            if(res.success) { alert("Dream Synthesized!"); loadIdentity(); } else { alert("Dream Failed: " + res.error); }
+            if(res.success) { alert("Dream Synthesized!"); loadIdentity(); } else { alert("No dream: " + (res.reason || res.error)); }
         }
 
         function timeAgo(dateString) {
@@ -251,7 +323,7 @@
 // Version is fetched, not embedded. Previously the title said v3.3.2 and the
 // header said v3.3.1 — the same page disagreeing with itself.
 fetch('/api/version').then(r => r.json()).then(v => {
-    document.getElementById('mrVersion').textContent = `v${v.version} // MONOLITH CORE`;
+    document.getElementById('mrVersion').textContent = `v${v.version} // CORE`;
     document.title = `Memory Ring Node v${v.version}`;
 }).catch(() => {});
 </script>

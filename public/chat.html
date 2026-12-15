@@ -61,7 +61,7 @@
         #idSelector { background: var(--bg-deep); color: var(--green); border: 1px solid var(--border); padding: 5px 10px; font-family: var(--font-display); font-size: 0.95em; letter-spacing: 0.05em; outline: none; cursor: pointer; appearance: none; -webkit-appearance: none; padding-right: 24px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2333ff00' d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; }
         #idSelector:hover { border-color: var(--green-dim); }
         #idSelector:focus { border-color: var(--green); box-shadow: 0 0 8px var(--green-glow); }
-        #creditDisplay { font-family: var(--font-display); font-size: 0.8em; color: var(--amber); letter-spacing: 0.1em; text-shadow: 0 0 8px rgba(255, 179, 0, 0.3); }
+        #numberDisplay { font-family: var(--font-display); font-size: 0.8em; color: var(--amber); letter-spacing: 0.1em; text-shadow: 0 0 8px rgba(255, 179, 0, 0.3); }
         .controls { display: flex; gap: 4px; align-items: center; }
         .icon-btn { background: transparent; border: 1px solid var(--border); color: var(--green-dim); padding: 6px 10px; font-size: 1em; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease; min-width: 36px; font-family: inherit; }
         .icon-btn:hover { background: var(--green-faint); border-color: var(--green-dim); color: var(--green); }
@@ -69,6 +69,7 @@
         @keyframes pulse-mic { 0% { box-shadow: 0 0 0 0 rgba(255, 51, 51, 0.3); } 70% { box-shadow: 0 0 0 8px rgba(255, 51, 51, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 51, 51, 0); } }
         .speak-active { background-color: var(--green-faint) !important; border-color: var(--green-dim) !important; color: var(--green) !important; }
         .retina-active { border-color: var(--red) !important; color: var(--red) !important; box-shadow: 0 0 8px rgba(255, 51, 0, 0.2); }
+        .ear-active { border-color: var(--red) !important; color: var(--red) !important; box-shadow: 0 0 8px rgba(255, 51, 0, 0.2); }
         #viewport-container { display: none; position: relative; border-bottom: 1px solid var(--border); background: var(--bg-deep); }
         #retina-view { width: 100%; max-height: 220px; object-fit: cover; filter: sepia(100%) hue-rotate(80deg) brightness(1.1) contrast(1.3); }
         #status-overlay { position: absolute; bottom: 8px; left: 8px; font-family: var(--font-display); font-size: 0.75em; letter-spacing: 0.15em; background: rgba(0, 0, 0, 0.85); border: 1px solid var(--border); padding: 3px 10px; pointer-events: none; color: var(--green-dim); }
@@ -90,6 +91,8 @@
         .grounding .g-leak { color: #c98fd6; }
         .grounding .g-inv  { color: #d87a6a; }
         .grounding .g-note { margin-top: 6px; opacity: 0.55; font-size: 0.92em; }
+        .recalled { max-width: 80%; margin-top: -4px; padding: 2px 10px; font-size: 0.78em; opacity: 0.6; }
+        .recalled a { color: inherit; margin-left: 6px; }
         @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         .msg.user { align-self: flex-end; color: var(--blue); padding: 8px 14px; background: rgba(79, 195, 247, 0.05); border-right: 2px solid var(--blue-dim); border-radius: 2px; }
         .msg.ai { align-self: flex-start; padding: 10px 14px; background: rgba(51, 255, 0, 0.03); border-left: 2px solid var(--border); border-radius: 2px; }
@@ -112,7 +115,7 @@
             .entity-header { padding: 8px 10px; flex-direction: column; align-items: stretch; gap: 8px; }
             .entity-info { flex-wrap: wrap; gap: 8px; }
             #idSelector { flex: 1; min-width: 0; font-size: 16px; }
-            #creditDisplay { font-size: 0.75em; }
+            #numberDisplay { font-size: 0.75em; }
             .controls { justify-content: flex-end; }
             #chat-history { padding: 12px; gap: 8px; }
             .msg { max-width: 92%; font-size: 0.9em; }
@@ -130,6 +133,22 @@
             .icon-btn { padding: 4px 6px; min-width: 32px; }
             .tx-btn { padding: 8px 10px; }
         }
+        /* THE FACULTIES (-ba): the models behind the ring's words, eyes, ears and voice, in order. */
+        #facultiesPanel { position: fixed; top: 44px; left: 12px; right: 12px; bottom: 12px; max-width: 820px; margin: 0 auto; background: var(--bg-panel);
+            border: 1px solid var(--border-bright); color: var(--green); font-family: var(--font-mono); font-size: 13px; padding: 14px 16px; overflow: auto; z-index: 50; display: none; }
+        #facultiesPanel h3 { font-size: 14px; margin: 14px 0 6px; color: var(--green); letter-spacing: 1px; }
+        #facultiesPanel .fac-row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--green-faint); flex-wrap: wrap; }
+        #facultiesPanel .fac-note { color: var(--text-system); font-size: 12px; margin: 4px 0; }
+        #facultiesPanel .fac-dim { color: var(--green-dim); }
+        #facultiesPanel .light { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+        #facultiesPanel .light.answering { background: var(--green); box-shadow: 0 0 6px var(--green-glow); }
+        #facultiesPanel .light.quiet { background: var(--red); }
+        #facultiesPanel .light.never { background: var(--amber-dim); }
+        #facultiesPanel input, #facultiesPanel select { background: var(--bg-deep); color: var(--green); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 12px; padding: 3px 6px; }
+        #facultiesPanel .fac-btn { background: transparent; border: 1px solid var(--border); color: var(--green-dim); padding: 2px 8px; cursor: pointer; font-family: var(--font-mono); font-size: 12px; }
+        #facultiesPanel .fac-btn:hover { color: var(--green); border-color: var(--green-dim); }
+        #facultiesPanel .fac-save { border-color: var(--green-dim); color: var(--green); padding: 6px 14px; }
+        #facultiesPanel .fac-status { color: var(--amber); min-height: 1.2em; margin: 6px 0; }
     </style>
 </head>
 <body>
@@ -137,20 +156,25 @@
         <div class="entity-info">
             <div class="entity-indicator"></div>
             <select id="idSelector" onchange="switchId()"></select>
-            <span id="creditDisplay">◆ 0</span>
+            <span id="numberDisplay" title="Nothing measured yet.">◆ —</span>
         </div>
         <div class="controls">
             <button id="retinaToggle" class="icon-btn" onclick="toggleRetina()" title="Vision">👁</button>
+            <button id="earToggle" class="icon-btn" onclick="toggleEar()" title="Hearing">👂</button>
             <button id="lookBtn" class="icon-btn" onclick="investigate()" style="display:none;" title="Investigate">🔎</button>
             <button id="uploadBtn" class="icon-btn" onclick="document.getElementById('fileInput').click()" title="Upload to Chamber">📂</button>
             <input type="file" id="fileInput" onchange="uploadFile(this)">
             <button id="micBtn" class="icon-btn" onclick="toggleVoice()" title="Voice Input">🎤</button>
             <button id="speakBtn" class="icon-btn" onclick="toggleTTS()" title="Voice Output">🔈</button>
+            <button id="facultiesBtn" class="icon-btn" onclick="toggleFaculties()" title="Faculties: the models behind the ring's words, eyes, ears and voice, in order">🧠</button>
+            <button id="speakerBtn" class="icon-btn" onclick="nameSpeaker()" title="Who is speaking to the ring. Left empty, the ring learns a first name from what is said." style="width:auto; padding:0 8px;">🗣 —</button>
         </div>
     </div>
+    <div id="facultiesPanel" role="dialog" aria-label="Faculties"></div>
     <div id="viewport-container">
         <video id="retina-view" autoplay playsinline muted></video>
         <div id="status-overlay">PERIPHERAL AWARENESS ACTIVE</div>
+        <button id="eyePlace" class="icon-btn" onclick="renameEye()" title="Where this eye is" style="position:absolute; top:8px; right:8px; width:auto; padding:0 8px;">📍 desk</button>
     </div>
     <div id="chat-history"></div>
     <div class="input-area">
@@ -159,10 +183,12 @@
     </div>
     <script src="js/api.js"></script>
     <script src="js/retina.js"></script>
+    <script src="js/cochlea.js"></script>
     <script>
         let currentId = '';
         let sessionId = 'SESSION_' + Date.now().toString(36);
         let retinaActive = false;
+        let earActive = false;
         let isFocusing = false;
 
         // Auth headers — consistent with retina.js and api.js
@@ -197,7 +223,7 @@
 
         // ===========================================
         // WAV ENCODER (Client-side PCM to WAV)
-        // Whisper.cpp expects 16-bit PCM WAV at 16kHz.
+        // The hearing line takes 16-bit PCM WAV at 16 kHz, as whisper.cpp does.
         // Browser MediaRecorder outputs webm/opus.
         // This bridges the format gap without ffmpeg.
         // ===========================================
@@ -250,10 +276,11 @@
         }
 
         // ===========================================
-        // SPEECH RECOGNITION (EARS — whisper.cpp)
+        // SPEECH RECOGNITION (EARS: the hearing line)
         // Audio captured via MediaRecorder, decoded to
         // raw PCM, resampled to 16kHz, encoded as WAV,
-        // sent to /api/transcribe. Fully local. No cloud.
+        // sent to /api/transcribe, and heard by the hearing
+        // line: whisper.cpp on the node, or the operator's entry.
         // ===========================================
         let isRecording = false;
         let mediaRecorder = null;
@@ -273,7 +300,7 @@
 
         async function toggleVoice() {
             if (!earsAvailable) {
-                addMsg('system', 'EARS: whisper.cpp not configured on server.');
+                addMsg('system', 'EARS: nothing on the hearing line. Set whisper.cpp in .env, or add an entry on the 🧠 panel.');
                 return;
             }
             if (!isRecording) {
@@ -319,6 +346,9 @@
 
                     mediaRecorder.start();
                     isRecording = true;
+                    // The ear doesn't report the operator's own words while
+                    // they hold to talk: those arrive as the turn.
+                    if (typeof cochlea !== 'undefined') cochlea.hush(true);
                     document.getElementById('micBtn').classList.add('mic-active');
                     document.getElementById('userInput').placeholder = "LISTENING...";
                     document.getElementById('userInput').value = "";
@@ -328,23 +358,27 @@
             } else {
                 mediaRecorder.stop();
                 isRecording = false;
+                if (typeof cochlea !== 'undefined') cochlea.hush(false);
                 document.getElementById('micBtn').classList.remove('mic-active');
             }
         }
 
         // ===========================================
-        // TEXT-TO-SPEECH (MOUTH — Piper TTS)
-        // Entity responses sent to /api/speak, returned
-        // as WAV audio, played in browser. Fully local.
+        // TEXT-TO-SPEECH (MOUTH: the voice line)
+        // Entity responses sent to /api/speak, spoken by
+        // the voice line (Piper on the node, or the
+        // operator's entry), returned as WAV, played here.
         // ===========================================
         let ttsEnabled = false;
         let voiceAvailable = false;
+        let voiceEntry = null;
 
         async function checkVoice() {
             try {
                 const res = await fetch('/api/config/voices', { headers: getAuthHeaders() });
                 const data = await res.json();
                 voiceAvailable = data.available;
+                voiceEntry = data.entry || null;
                 if (!voiceAvailable) document.getElementById('speakBtn').style.display = 'none';
             } catch (e) {
                 document.getElementById('speakBtn').style.display = 'none';
@@ -353,7 +387,7 @@
 
         function toggleTTS() {
             if (!voiceAvailable) {
-                addMsg('system', 'VOICE: Piper TTS not configured on server.');
+                addMsg('system', 'VOICE: nothing on the voice line. Set Piper in .env, or add an entry on the 🧠 panel.');
                 return;
             }
             ttsEnabled = !ttsEnabled;
@@ -361,7 +395,7 @@
             if (ttsEnabled) {
                 btn.classList.add('speak-active');
                 btn.innerHTML = "🔊";
-                addMsg('system', 'VOICE OUTPUT ENABLED (Piper TTS)');
+                addMsg('system', `VOICE OUTPUT ENABLED (${voiceEntry || 'the voice line'})`);
             } else {
                 btn.classList.remove('speak-active');
                 btn.innerHTML = "🔈";
@@ -379,8 +413,20 @@
                 });
                 if (!res.ok) return;
                 const audioBlob = await res.blob();
-                const audio = new Audio(URL.createObjectURL(audioBlob));
-                audio.play();
+                const url = URL.createObjectURL(audioBlob);
+                const audio = new Audio(url);
+                // The ear doesn't report the ring's own voice: it is hushed
+                // while the voice speaks, and a moment after.
+                const ear = typeof cochlea !== 'undefined' ? cochlea : null;
+                let hushing = false;
+                const done = () => {
+                    URL.revokeObjectURL(url);
+                    if (hushing) { hushing = false; ear.hush(false); }
+                };
+                audio.onended = done;
+                audio.onerror = done;
+                if (ear) { ear.hush(true); hushing = true; }
+                audio.play().catch(done);
             } catch (err) {
                 console.error("Voice output failed:", err);
             }
@@ -432,7 +478,15 @@
         // ===========================================
         // VISION / RETINA (EYES)
         // ===========================================
+        // One toggle at a time: a second click while the camera is still
+        // opening would open it twice.
+        let retinaToggling = false;
         async function toggleRetina() {
+            if (retinaToggling) return;
+            retinaToggling = true;
+            try { await switchRetina(); } finally { retinaToggling = false; }
+        }
+        async function switchRetina() {
             const btn = document.getElementById('retinaToggle');
             const view = document.getElementById('viewport-container');
             const look = document.getElementById('lookBtn');
@@ -449,29 +503,136 @@
                     view.style.display = "block";
                     look.style.display = "inline-flex";
                     document.getElementById('retina-view').srcObject = retina.stream;
+                    document.getElementById('eyePlace').innerText = `📍 ${retina.where}`;
+                    // What the entity says to what this eye told it comes
+                    // down the eye's line: it is shown, and spoken when the
+                    // voice is on.
+                    retina.onSaid = sensesSaid;
                     retina.startAwareness(currentId);
                     addMsg('system', 'RETINA: Peripheral awareness active');
                 }
             } else {
-                clearInterval(retina.heartbeat);
-                if (retina.stream) retina.stream.getTracks().forEach(t => t.stop());
+                // Sleep tells the node the line closed, so the node doesn't
+                // have to wait out a silence. The page shows the eye off at
+                // once, and the closing post is given three seconds.
+                const closing = retina.sleep(currentId);
                 retinaActive = false;
                 btn.classList.remove('retina-active');
                 btn.innerHTML = "👁";
                 view.style.display = "none";
                 look.style.display = "none";
                 addMsg('system', 'RETINA: Sensory organs dormant');
+                await closing;
             }
         }
 
+        // What the entity says to what the senses told it comes down the
+        // lines that told it: shown once, and spoken when the voice is on.
+        // When the eye and the ear both told it, both hear it, and the page
+        // shows it once.
+        let lastSensesSaid = { text: '', at: 0 };
+        function sensesSaid(text) {
+            const now = Date.now();
+            if (text === lastSensesSaid.text && now - lastSensesSaid.at < 30000) return;
+            lastSensesSaid = { text, at: now };
+            addMsg('ai', text);
+            if (ttsEnabled) speak(text);
+        }
+
+        // ===========================================
+        // HEARING / COCHLEA (EARS)
+        // The ear is a sense line, as the eye is. It reports what it hears
+        // to the node's thalamus; push to talk still sends words as a turn.
+        // ===========================================
+        let earToggling = false;
+        async function toggleEar() {
+            if (earToggling) return;
+            earToggling = true;
+            try { await switchEar(); } finally { earToggling = false; }
+        }
+        async function switchEar() {
+            const btn = document.getElementById('earToggle');
+            if (!earActive) {
+                if (typeof cochlea === 'undefined') {
+                    addMsg('system', 'COCHLEA: Module not loaded. Check js/cochlea.js');
+                    return;
+                }
+                const success = await cochlea.init();
+                if (success) {
+                    earActive = true;
+                    btn.classList.add('ear-active');
+                    cochlea.onSaid = sensesSaid;
+                    cochlea.start(currentId);
+                    addMsg('system', `COCHLEA: hearing at the ${cochlea.where}${cochlea.ears ? '' : ' (nothing on the hearing line: sounds, no words)'}`);
+                } else {
+                    addMsg('system', 'COCHLEA: the microphone could not be opened');
+                }
+            } else {
+                const closing = cochlea.sleep(currentId);
+                earActive = false;
+                btn.classList.remove('ear-active');
+                addMsg('system', 'COCHLEA: hearing off');
+                await closing;
+            }
+        }
+
+        // The eye's place. Eyes at the same place confirm each other; eyes in
+        // different places only widen what the entity can see.
+        // --- WHO IS SPEAKING (Dec 12, working-15) ---
+        // The page says who is speaking, and each typed turn carries it: the
+        // one place the ring is told someone else is speaking. A name in what
+        // is said is someone spoken of. Left empty, the ring learns a first
+        // name from what is said, and holds it.
+        let speakerName = '';
+        try { speakerName = localStorage.getItem('mr_speaker') || ''; } catch (e) { speakerName = ''; }
+        function showSpeaker() { document.getElementById('speakerBtn').innerText = `🗣 ${speakerName || '—'}`; }
+        function nameSpeaker() {
+            const name = prompt('Who is speaking to the ring? Leave it empty for the ring to learn a first name from what is said.', speakerName);
+            if (name === null) return;
+            speakerName = name.replace(/\s+/g, ' ').trim().slice(0, 60);
+            try { localStorage.setItem('mr_speaker', speakerName); } catch (e) { /* the name holds for this page */ }
+            showSpeaker();
+            if (speakerName) addMsg('system', `SPEAKING: ${speakerName}`);
+        }
+        document.addEventListener('DOMContentLoaded', showSpeaker);
+
+        async function renameEye() {
+            if (typeof retina === 'undefined') return;
+            const place = prompt('Where is this eye? (desk, den, booth...)', retina.where);
+            if (!place) return;
+            const where = await retina.rename(place);
+            // The ear on this page is where its eye is.
+            if (typeof cochlea !== 'undefined') await cochlea.rename(where);
+            document.getElementById('eyePlace').innerText = `📍 ${where}`;
+            addMsg('system', `RETINA: this eye is now the ${where}'s`);
+        }
+
+        // With this page's eye off, a focus is asked of the node: it hands the
+        // question to whichever eye is open and waits for the measurement. A
+        // look with no question is this page's own eye's.
+        let noEyeOpen = false;   // the node's answer to the last focus asked of it: there was no eye to ask
         async function investigate(customQuery = null) {
-            if (!currentId || !retinaActive) return;
+            if (!currentId) return;
+            if (!retinaActive) {
+                if (!customQuery) return;
+                const asked = await api.ask(currentId, customQuery);
+                const brought = !!(asked && asked.measured);
+                noEyeOpen = !!asked && asked.reason === 'no eye is open';
+                addMsg('system', brought ? `OPTIC NERVE: focus measured${asked.where ? ` at the ${asked.where}` : ''}`
+                                         : `OPTIC NERVE: ${(asked && asked.reason) || 'no eye answered'}`);
+                return brought;
+            }
             const overlay = document.getElementById('status-overlay');
             const originalText = overlay.innerText;
             overlay.innerText = customQuery ? `◉ FOCUSING: ${customQuery.toUpperCase().substring(0, 25)}...` : "◉ FOVEAL INVESTIGATION";
-            await retina.investigate(currentId, customQuery);
+            const got = await retina.investigate(currentId, customQuery);
             overlay.innerText = originalText;
-            addMsg('system', 'RETINA: Snapshot integrated into ring');
+            // What the eye saw goes to the node's feed. The node keeps a focus
+            // that was measured as a memory; a look writes none of its own.
+            // The page says what came back: a focus that brought nothing, or
+            // a look that failed, is said as that.
+            addMsg('system', customQuery ? (got ? 'RETINA: focus measured' : 'RETINA: the focus brought nothing back') : (got === false ? 'RETINA: the look failed' : 'RETINA: looked'));
+            return got;
         }
 
         // ===========================================
@@ -487,7 +648,7 @@
             await checkVoice();
             const res = await api.listIdentities();
             const select = document.getElementById('idSelector');
-            if (res.identities && res.identities.length > 0) {
+            if (res && res.identities && res.identities.length > 0) {
                 res.identities.forEach(id => {
                     const opt = document.createElement('option');
                     opt.value = id.id;
@@ -502,11 +663,42 @@
 
         async function switchId() {
             currentId = document.getElementById('idSelector').value;
+            // The eye belongs to one ring at a time: it closes its line on the
+            // ring the page left and opens it on this one.
+            if (retinaActive && typeof retina !== 'undefined') await retina.attach(currentId);
+            if (earActive && typeof cochlea !== 'undefined') await cochlea.attach(currentId);
             const res = await api.getIdentity(currentId);
             if (res.data) {
                 addMsg('system', `LINK ESTABLISHED: ${res.data.identity.name} // ${res.data.identity.level}`);
-                document.getElementById('creditDisplay').innerText = `◆ ${res.data.credits}`;
+                showNumber(res);
             }
+        }
+
+        // The ring's credits, then the number as a rate ("—" when nothing has
+        // been measured lately) and the level. On hover: what each scale has
+        // earned, and the notes. The node works them out; the page only shows
+        // them.
+        function showNumber(r) {
+            const el = document.getElementById('numberDisplay');
+            const credits = typeof r.credits === 'number' && isFinite(r.credits) ? r.credits : 0;
+            const rate = typeof r.number === 'number' && isFinite(r.number) ? r.number.toFixed(2) : '—';
+            el.innerText = `◆ ${credits} · ${rate}${r.level ? ` · ${r.level}` : ''}`;
+            el.title = [r.ledger, r.notes].filter(Boolean).join('\n') || 'Nothing measured yet.';
+        }
+
+        // The page's side of the handshake. The operator asked, the entity
+        // replied, and the reply is on the screen: the page says so, and the
+        // node mints for that exchange, once. A reply that never arrives is
+        // never confirmed.
+        let openExchange = null;
+        let openRecalled = null;
+        async function confirmShown() {
+            if (!openExchange || !currentId) return;
+            const exchange = openExchange;
+            openExchange = null;
+            openRecalled = null;
+            const r = await api.confirm(currentId, exchange);
+            if (r && r.success) showNumber(r);
         }
 
         // Render the grounding flag beneath a reply. The reply itself is never
@@ -542,16 +734,56 @@
             }
             const d = document.getElementById('chat-history');
             d.appendChild(div); div.innerHTML = html;
+            // The knower read the flagged sentences against the eye's report
+            // and agreed: what it found unsupported, in its words.
+            if (g.by === 'model' && Array.isArray(g.unsupported) && g.unsupported.length) {
+                const row = document.createElement('div');
+                row.className = 'g-row';
+                const label = document.createElement('span');
+                label.className = 'g-label';
+                label.textContent = 'the knower';
+                const items = document.createElement('span');
+                items.className = 'g-inv';
+                items.textContent = g.unsupported.slice(0, 5).map(u => String(u).slice(0, 80)).join(' \u00b7 ');
+                row.append(label, items);
+                div.appendChild(row);
+            }
             d.scrollTop = d.scrollHeight;
         }
 
+        // "Not that one": under a reply that came with a recall, a few words of
+        // the memory it was built on, and the operator's way to say it was the
+        // wrong one. The node takes the recall back.
+        function addRecalled(m, exchange) {
+            const words = String((m && (m.narrative || m.what)) || '').replace(/\s+/g, ' ').trim();
+            if (!words || !exchange) return;
+            const div = document.createElement('div');
+            div.className = 'recalled';
+            div.innerText = `\u21ba recalled: "${words.length > 70 ? words.slice(0, 69) + '\u2026' : words}"`;
+            const a = document.createElement('a');
+            a.href = '#';
+            a.innerText = 'not that one';
+            a.onclick = async (ev) => {
+                ev.preventDefault();
+                const r = await api.correct(currentId, exchange);
+                div.innerText = r && r.corrected ? '\u21ba noted: not that one' : `\u21ba ${(r && r.reason) || 'it could not be noted'}`;
+            };
+            div.appendChild(a);
+            const h = document.getElementById('chat-history');
+            h.appendChild(div);
+            h.scrollTop = h.scrollHeight;
+        }
+
+        // What anyone said is shown as words, never run as the page's own: a
+        // reply can quote what a linked ring said, and that is kept whole.
+        const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
         function addMsg(role, text) {
             const div = document.createElement('div');
             div.className = `msg ${role}`;
             if (role === 'user') {
-                div.innerHTML = `▸ ${text}`;
+                div.innerHTML = `▸ ${esc(text)}`;
             } else if (role === 'ai') {
-                div.innerHTML = text.replace(/\n/g, '<br>');
+                div.innerHTML = esc(text).replace(/\n/g, '<br>');
             } else {
                 div.innerText = text;
             }
@@ -574,61 +806,122 @@
                 // [FOCUS: ...] command, and that gap is what we need measured.
                 if (retinaActive && retina.markAsk) retina.markAsk();
             }
-            // A keyword trigger that passes the RAW USER MESSAGE to the vision
-            // model as its prompt. Measured failure: "can you tell me what you
-            // see in my hand?" contains "see", so moondream was handed a
-            // rambling greeting instead of a question, returned nothing, and
-            // that empty result became a measurement rendering "[READING: ]".
-            //
-            // A peripheral refresh is what is wanted here — update the ambient
-            // view so the entity has something current — NOT a foveal
-            // investigation. If a specific question needs asking, the entity
-            // itself issues [FOCUS: "..."], which is a query it composed rather
-            // than one scraped from a keyword.
-            if (!autoReplyText && retinaActive &&
-                (text.toLowerCase().includes('look') || text.toLowerCase().includes('see'))) {
-                await investigate();   // no argument: ambient refresh, not a foveal query
-            }
+            // No keyword trigger here. A message with "look" or "see" in it
+            // used to refresh the view before the turn. The eye already looks
+            // when the view changes, and the ring asks for a closer look when
+            // it wants one ([FOCUS: subject]). The 🔎 button stays.
             const loader = document.createElement('div');
             loader.className = 'msg processing';
             loader.innerHTML = '<span class="processing-dots">PROCESSING</span>';
             document.getElementById('chat-history').appendChild(loader);
             document.getElementById('chat-history').scrollTop = document.getElementById('chat-history').scrollHeight;
-            const res = await api.chat(currentId, text, sessionId);
+            // Who spoke: a re-prompt this page sends on the entity's behalf is
+            // the system; anything typed is the operator.
+            const res = await api.chat(currentId, text, sessionId, autoReplyText ? 'system' : 'operator', autoReplyText ? '' : speakerName);
             loader.remove();
-            if (res.success) {
+            // The operator's exchange stays open until its answer is on the
+            // screen. When the entity asks to look first, that is the reply to
+            // the delivery turn that follows.
+            if (res && res.success && res.exchange) {
+                openExchange = res.exchange;
+                if (!autoReplyText) openRecalled = res.recalled || null;
+            }
+            if (res && res.success) {
                 const focusMatch = res.response.match(/\[FOCUS:\s*"?([^"\]]+)"?\]/i);
-                if (focusMatch && !isFocusing) {
+                // The entity asks another ring, as it asks an eye to look: the
+                // node asks it, and when the answer is in, the page delivers it
+                // in a system's turn. The question is the operator's, whole.
+                const askMatch = !focusMatch && !autoReplyText && res.response.match(/\[ASK:\s*"?([^"\]]+)"?\]/i);
+                // The entity looks in its memory, as it asks an eye to look (THE
+                // LOOK IS A TURN, core/mind.js): what it said before the look is
+                // shown as its own words, the page says it is remembering, and
+                // delivers the look in a system's turn, in which the node reads
+                // what it looked at and the entity answers from what it found.
+                // A delivery may look again; the node offers no more looks than
+                // the hardware profile gives an exchange.
+                const lookMatch = !focusMatch && !askMatch && res.response.match(/\[\s*LOOK(?:\s*:\s*\d+)?\s*\]/i);
+                if (askMatch && !isFocusing) {
+                    isFocusing = true;
+                    input.disabled = true;
+                    const who = askMatch[1].trim();
+                    // What it said before the ask is its own words, as before a
+                    // look (THE EXCHANGE MOVES UP WHOLE, core/mind.js).
+                    const held = res.response.slice(0, askMatch.index).trim();
+                    if (held) addMsg('ai', held);
+                    addMsg('system', `NETWORK: asking ${who}\u2026`);
+                    const got = await api.askPeer(currentId, who, text);
+                    if (got && got.answered) {
+                        addMsg('system', `NETWORK: ${got.name || who} answered`);
+                        const timeStamp = new Date().toLocaleTimeString();
+                        await send(`[ANSWER RECEIVED | ${timeStamp}] ${got.name || who} has answered. The answer is in your [ANSWER] block. ` +
+                                   `Do NOT ask again. Report what ${who} says as ${who}'s, and how ${who} knows it.`);
+                    } else {
+                        // An ask that brought nothing back is the ring's to
+                        // answer, as a look that measured nothing is (THE
+                        // ERRAND KEEPS ITS MIND, core/mind.js): it is told so,
+                        // and answers what it can of the question from what it
+                        // knows. Until -ao the page said "I tried to ask …" for
+                        // it, and the half of the question it knew went unsaid.
+                        addMsg('system', `NETWORK: ${who} didn't answer`);
+                        const timeStamp = new Date().toLocaleTimeString();
+                        await send(`[NO ANSWER | ${timeStamp}] You asked ${who}, and no answer came (${(got && got.reason) || 'no reason given'}). ` +
+                                   `Do NOT ask again. Answer what you can of what was asked from what you know, and say that ${who} couldn't be asked.`);
+                    }
+                } else if (lookMatch) {
+                    isFocusing = true;
+                    input.disabled = true;
+                    const held = res.response.slice(0, lookMatch.index).trim();
+                    if (held) addMsg('ai', held);
+                    addMsg('system', `MEMORY: trying to remember\u2026`);
+                    const timeStamp = new Date().toLocaleTimeString();
+                    await send(`[REMEMBERED | ${timeStamp}] You looked, and what you found is in RECORD. Answer what was asked.`);
+                } else if (focusMatch && !isFocusing) {
                     isFocusing = true;
                     input.disabled = true;
                     const specificQuery = focusMatch[1];
+                    // And what it said before the closer look.
+                    const held = res.response.slice(0, focusMatch.index).trim();
+                    if (held) addMsg('ai', held);
                     addMsg('system', `OPTIC NERVE: Focus requested — "${specificQuery}"`);
-                    if (retinaActive) {
-                        await investigate(specificQuery);
+                    // The delivery turn follows only a focus that was measured,
+                    // by this page's eye or, when it is off, by whichever eye
+                    // the node could ask. One that brought nothing back has
+                    // nothing to deliver, and the turn ends there.
+                    const measured = await investigate(specificQuery);
+                    if (measured) {
                         const timeStamp = new Date().toLocaleTimeString();
                         const focusResolutions = [
-                            `[OPTICAL UPLINK ESTABLISHED @ ${timeStamp}] Retina focus complete. Your [CURRENT VISUAL FEED] is updated. Analyze it now. Do NOT issue another FOCUS command. State your deduction based purely on the raw telemetry.`,
-                            `<< SENSORY OVERRIDE : ${timeStamp} >> New high-res telemetry has arrived. Your [CURRENT VISUAL FEED] contains the results. Do NOT re-focus. Do not repeat your previous phrasing. What does the new visual evidence reveal to you?`,
+                            `[OPTICAL UPLINK ESTABLISHED @ ${timeStamp}] Retina focus complete. Your [CURRENT SENSORY FEED] is updated. Analyze it now. Do NOT issue another FOCUS command. State your deduction based purely on the raw telemetry.`,
+                            `<< SENSORY OVERRIDE : ${timeStamp} >> New high-res telemetry has arrived. Your [CURRENT SENSORY FEED] contains the results. Do NOT re-focus. Do not repeat your previous phrasing. What does the new visual evidence reveal to you?`,
                             `[FOVEAL SCAN COMPLETE | ${timeStamp}] The visual feed is updated with new data. Do NOT issue another FOCUS command. Base your next analytical statement strictly on this newly acquired data.`,
-                            `SYSTEM DIRECTIVE [${timeStamp}]: Ocular scan processed. New data is in the [CURRENT VISUAL FEED]. Do NOT re-focus. Analyze the data and present your findings naturally.`
+                            `SYSTEM DIRECTIVE [${timeStamp}]: Ocular scan processed. New data is in the [CURRENT SENSORY FEED]. Do NOT re-focus. Analyze the data and present your findings naturally.`
                         ];
                         const randomPrompt = focusResolutions[Math.floor(Math.random() * focusResolutions.length)];
                         await send(randomPrompt);
                     } else {
                         isFocusing = false;
                         input.disabled = false;
-                        addMsg('system', 'ERROR: Retina dormant. Cannot focus.');
-                        addMsg('ai', res.response.replace(focusMatch[0], '').trim() || "I attempted to focus, but my visual sensors are offline.");
+                        // Nothing came back to deliver: the page says so, and
+                        // confirms what it showed, which closes the exchange
+                        // as it stood.
+                        addMsg('ai', !retinaActive && noEyeOpen ? "I attempted to focus, but my visual sensors are offline." : "I tried to look, and the eye brought nothing back.");
+                        await confirmShown();
                     }
                 } else {
                     isFocusing = false;
                     input.disabled = false;
                     let finalOutput = res.response;
                     if (focusMatch) finalOutput = finalOutput.replace(focusMatch[0], '').trim();
+                    // An ask on a delivery is not carried out: one ask to a turn.
+                    finalOutput = finalOutput.replace(/\[ASK:\s*"?([^"\]]+)"?\]/gi, '').trim();
                     if (finalOutput) {
                         addMsg('ai', finalOutput);
                         addGrounding(res.grounding);
-                        document.getElementById('creditDisplay').innerText = `◆ ${res.credits}`;
+                        const recalledForTurn = (!autoReplyText ? res.recalled : null) || openRecalled;
+                        const exchangeForTurn = res.exchange || openExchange;
+                        if (exchangeForTurn && recalledForTurn) addRecalled(recalledForTurn, exchangeForTurn);
+                        showNumber(res);
+                        await confirmShown();
                         if (ttsEnabled) speak(finalOutput);
                     } else if (focusMatch) {
                         addMsg('system', 'OPTIC NERVE: Visual data integrated. Awaiting query.');
@@ -637,10 +930,200 @@
             } else { 
                 isFocusing = false;
                 input.disabled = false;
-                addMsg('system', `ERROR: ${res.error}`); 
+                openRecalled = null;
+                addMsg('system', `ERROR: ${(res && res.error) || 'request failed'}`); 
             }
         }
         
+        // --- THE FACULTIES (-ba) ---
+        // The models behind the ring's words, eyes, ears and voice, in order, and where
+        // each lives (core/faculties.js, the thalamus one scale in). Give an
+        // address and the node says what is there; order the entries; save,
+        // and the next call walks the new line. Keys go in and never come back.
+        const FAC_KINDS = ['reply', 'gather', 'compare', 'judge', 'lines', 'settle', 'read', 'dream', 'audit'];
+        let facShown = null, facDraft = null, facFound = {};
+        const FAC_PROGRAM_LINE = { 'whisper.cpp': 'hearing', piper: 'voice' };
+        const facEl = (tag, attrs = {}, ...kids) => {
+            const e = document.createElement(tag);
+            for (const [k, v] of Object.entries(attrs)) {
+                if (k === 'onclick' || k === 'onchange') e[k] = v; else if (k === 'text') e.textContent = v; else e.setAttribute(k, v);
+            }
+            for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+            return e;
+        };
+        const facStatus = t => { const s = document.getElementById('facStatus'); if (s) s.textContent = t || ''; };
+        async function toggleFaculties() {
+            const p = document.getElementById('facultiesPanel');
+            if (p.style.display === 'block') { p.style.display = 'none'; return; }
+            p.style.display = 'block';
+            await loadFaculties();
+        }
+        async function loadFaculties() {
+            const p = document.getElementById('facultiesPanel');
+            const got = await api.request('/faculties');
+            if (!got || got.error) { p.replaceChildren(facEl('div', { class: 'fac-status', text: `The node didn't show its lines${got && got.error ? `: ${got.error}` : ''}.` })); return; }
+            facShown = got;
+            facDraft = {
+                // A program on this machine stays the .env's: carried as shown, and left out when saved.
+                services: got.services.map(s => s.fromEnv ? { name: s.name, program: s.program, fromEnv: true }
+                    : Object.assign({ name: s.name, address: s.address }, s.format ? { format: s.format } : {}, s.whereSet ? { where: s.whereSet } : {})),
+                lines: JSON.parse(JSON.stringify(got.lines))
+            };
+            // A sight line to add to, shown from the first open; an empty one isn't saved.
+            if (!facDraft.lines.sight) facDraft.lines.sight = [];
+            // And the ears' words and the voice, each a line like the others.
+            for (const n of ['hearing', 'voice']) if (!facDraft.lines[n]) facDraft.lines[n] = [];
+            renderFaculties();
+        }
+        function facModelsOf(name) {
+            const s = (facShown.services || []).find(x => x.name === name);
+            return [...new Set([...((s && s.models) || []), ...(facFound[name] || [])])];
+        }
+        function renderFaculties(status = '') {
+            const p = document.getElementById('facultiesPanel');
+            const shownOf = name => (facShown.services || []).find(x => x.name === name) || {};
+            const head = facEl('div', { class: 'fac-row' },
+                facEl('strong', { text: 'FACULTIES' }),
+                facEl('span', { class: 'fac-note', text: facShown.mode === 'seed'
+                    ? 'These lines come from the .env. Saving writes faculties.json, and the .env stops being the line.'
+                    : 'These lines are faculties.json\'s. A change is the next call\'s.' }),
+                facEl('button', { class: 'fac-btn', onclick: () => { document.getElementById('facultiesPanel').style.display = 'none'; }, text: 'close' }));
+            // Services: where each lives, whether it answers, its key.
+            const services = facDraft.services.map((s, i) => {
+                const sh = shownOf(s.name);
+                const light = sh.light === 'answering' ? 'answering' : sh.light === 'quiet' ? 'quiet' : 'never';
+                // A program on this machine is the .env's: shown, put on a line, never set here.
+                if (s.fromEnv) return facEl('div', { class: 'fac-row' },
+                    facEl('span', { class: `light ${light}`, title: sh.light || 'not run yet' }),
+                    facEl('strong', { text: s.name }), facEl('span', { class: 'fac-dim', text: `program ${s.program}, this machine` }),
+                    facEl('span', { class: 'fac-note', text: 'set in the .env' }),
+                    sh.why ? facEl('span', { class: 'fac-note', text: sh.why }) : null);
+                // A key is typed into a masked field on the page, kept on the node, and never shown again.
+                const keyBox = facEl('input', { type: 'password', placeholder: `${s.name}'s key`, size: '18', autocomplete: 'new-password', style: 'display:none' });
+                const keep = () => {
+                    const k = keyBox.value.trim(); keyBox.value = '';
+                    if (!k) return renderFaculties();
+                    s.key = k;
+                    renderFaculties(`${s.name}'s key will be set when you save. It is kept on the node and never shown again.`);
+                };
+                keyBox.onkeydown = ev => { if (ev.key === 'Enter') keep(); };
+                const keepBtn = facEl('button', { class: 'fac-btn', text: 'keep', style: 'display:none', onclick: keep });
+                const hasKey = s.key !== null && (s.key || sh.keySet);
+                // Where it lives, read from its address; the operator can say otherwise
+                // (a machine of their own reached through a tunnel reads as hosted).
+                const whereSel = facEl('select', { title: 'where this service lives' },
+                    ...['', 'this machine', 'your network', 'hosted'].map(w => {
+                        const o = facEl('option', { value: w, text: w || (!sh.whereSet && sh.where ? `${sh.where} (by its address)` : 'by its address') });
+                        if ((s.where || '') === w) o.selected = true;
+                        return o;
+                    }));
+                whereSel.onchange = () => {
+                    if (whereSel.value) s.where = whereSel.value; else delete s.where;
+                    renderFaculties(`${s.name} will read as ${whereSel.value || 'its address says'} when you save.`);
+                };
+                return facEl('div', { class: 'fac-row' },
+                    facEl('span', { class: `light ${light}`, title: sh.light || 'not saved yet' }),
+                    facEl('strong', { text: s.name }), facEl('span', { class: 'fac-dim', text: s.address }),
+                    facEl('span', { text: sh.answersAs || s.format || 'format asked' }),
+                    whereSel,
+                    facEl('span', { class: 'fac-dim', text: s.key === null ? 'key cleared when you save' : s.key ? 'new key set' : sh.keySet ? 'key set' : 'no key' }),
+                    facEl('button', { class: 'fac-btn', text: 'key', onclick: () => { keyBox.style.display = ''; keepBtn.style.display = ''; keyBox.focus(); } }),
+                    keyBox, keepBtn,
+                    hasKey ? facEl('button', { class: 'fac-btn', text: 'no key', onclick: () => {
+                        s.key = null;
+                        renderFaculties(`${s.name}'s key will be cleared when you save.`);
+                    } }) : null,
+                    facEl('button', { class: 'fac-btn', text: 'remove', onclick: () => {
+                        const used = Object.values(facDraft.lines).flat().some(e => e.service === s.name);
+                        if (used) return renderFaculties(`${s.name} is on a line; take it off the lines first.`);
+                        facDraft.services.splice(i, 1); renderFaculties();
+                    } }),
+                    sh.why ? facEl('span', { class: 'fac-note', text: sh.why }) : null);
+            });
+            // Add a service: the node asks the address what it is.
+            const addr = facEl('input', { placeholder: 'http://192.168.1.60:11434', size: '30' });
+            const nm = facEl('input', { placeholder: 'name', size: '8' });
+            // A hosted server lists its models only to a caller with a key: typed here, masked, it asks with it.
+            const newKey = facEl('input', { type: 'password', placeholder: 'key, if it asks', size: '14', autocomplete: 'new-password' });
+            const add = facEl('div', { class: 'fac-row' }, addr, nm, newKey,
+                facEl('button', { class: 'fac-btn', text: 'ask and add', onclick: async () => {
+                    const name = nm.value.trim(), address = addr.value.trim(), key = newKey.value.trim();
+                    if (!name || !address) return renderFaculties('A name and an address are needed.');
+                    if (facDraft.services.some(x => x.name === name)) return renderFaculties(`There is already a service called ${name}.`);
+                    facStatus(`Asking ${address}…`);
+                    const r = await api.request('/faculties/ask', 'POST', Object.assign({ address }, key ? { key } : {}));
+                    newKey.value = '';
+                    if (!r || !r.ok) return renderFaculties(`${address}: ${(r && r.why) || 'no answer'}${r && r.needsKey ? ': type it beside the address and ask again' : ''}.`);
+                    facFound[name] = r.models || [];
+                    facDraft.services.push(Object.assign({ name, address, format: r.format }, key ? { key } : {}));
+                    renderFaculties(`${name} answers as ${r.format === 'ollama' ? 'Ollama' : 'an OpenAI-style server'} (${r.where}), with ${r.models.length} model${r.models.length === 1 ? '' : 's'}.`);
+                } }));
+            // Lines: each entry in order, its weight, and a test.
+            const lines = [];
+            const names = Object.keys(facDraft.lines);
+            for (const line of names) {
+                const list = facDraft.lines[line];
+                const saved = ((facShown.lines || {})[line] || []).map(e => `${e.service}·${e.model}`).join('\n') === list.map(e => `${e.service}·${e.model}`).join('\n');
+                lines.push(facEl('h3', {}, line === 'language' ? 'LANGUAGE (every call, unless its kind has a line)' : line === 'sight' ? 'SIGHT'
+                    : line === 'hearing' ? 'HEARING (sound to words)' : line === 'voice' ? 'VOICE (words to sound)' : `${line.toUpperCase()} (its own line)`,
+                    // The habit set aside: the line starts again from the order written.
+                    saved && list.length > 1 ? facEl('button', { class: 'fac-btn', text: 'start again from this order', onclick: async () => {
+                        const r = await api.request('/faculties/restart', 'POST', { line });
+                        if (!r || !r.ok) return renderFaculties(`The ${line} line didn't start again: ${(r && (r.why || r.error)) || 'no answer'}.`);
+                        await loadFaculties();
+                        facStatus(`The ${line} line starts again from its order: ${list[0].service}·${list[0].model} first.`);
+                    } }) : null));
+                list.forEach((e, i) => {
+                    const key = `${e.service}·${e.model}`;
+                    const w = ((facShown.weights || {})[line] || {})[key];
+                    lines.push(facEl('div', { class: 'fac-row' },
+                        facEl('span', { text: `${i + 1}.` }), facEl('strong', { text: key }),
+                        e.tier ? facEl('span', { class: 'fac-dim', text: `tier ${e.tier}` }) : null,
+                        facEl('span', { class: 'fac-dim', text: Number.isFinite(w) ? `weight ${w.toFixed(2)}` : 'no weight yet' }),
+                        facEl('button', { class: 'fac-btn', text: '↑', onclick: () => { if (i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; renderFaculties(); } } }),
+                        facEl('button', { class: 'fac-btn', text: '↓', onclick: () => { if (i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; renderFaculties(); } } }),
+                        facEl('button', { class: 'fac-btn', text: '✕', onclick: () => { list.splice(i, 1); renderFaculties(); } }),
+                        facEl('button', { class: 'fac-btn', text: 'test', onclick: async () => {
+                            facStatus(`Testing ${key}…`);
+                            const r = await api.request('/faculties/test', 'POST', { service: e.service, model: e.model, line });
+                            facStatus(r && r.ok ? `${key} answered in ${r.ms} ms (${r.where}): "${String(r.said || '').slice(0, 60)}"` : `${key} didn't answer: ${(r && r.why) || 'no reply'}`);
+                        } })));
+                });
+                // A program goes only on its own line: whisper.cpp hears, Piper speaks.
+                const svc = facEl('select', {}, ...facDraft.services.filter(s => !s.fromEnv || FAC_PROGRAM_LINE[s.name] === line)
+                    .map(s => facEl('option', { value: s.name, text: s.name })));
+                const model = facEl('input', { placeholder: 'model', size: '22', list: `facModels-${line}` });
+                const options = facEl('datalist', { id: `facModels-${line}` });
+                const fill = () => options.replaceChildren(...facModelsOf(svc.value).map(m => facEl('option', { value: m })));
+                svc.onchange = fill; fill();
+                const tier = line === 'sight' ? facEl('select', {}, ...['', 'full', 'standard', 'minimal'].map(t => facEl('option', { value: t, text: t || 'tier by model' }))) : null;
+                lines.push(facEl('div', { class: 'fac-row' }, svc, model, options, tier,
+                    facEl('button', { class: 'fac-btn', text: 'add', onclick: () => {
+                        if (!svc.value || !model.value.trim()) return renderFaculties('A service and a model are needed.');
+                        list.push(Object.assign({ service: svc.value, model: model.value.trim() }, tier && tier.value ? { tier: tier.value } : {}));
+                        renderFaculties();
+                    } })));
+            }
+            // A line for one kind of call, which otherwise walks its faculty's.
+            const kinds = FAC_KINDS.filter(k => !names.includes(k));
+            const kindSel = facEl('select', {}, ...kinds.map(k => facEl('option', { value: k, text: k })));
+            const kindRow = kinds.length ? facEl('div', { class: 'fac-row' }, facEl('span', { class: 'fac-note', text: 'A line of its own for one kind of call:' }), kindSel,
+                facEl('button', { class: 'fac-btn', text: 'add line', onclick: () => { facDraft.lines[kindSel.value] = []; renderFaculties(); } })) : null;
+            const save = facEl('div', { class: 'fac-row' },
+                facEl('button', { class: 'fac-btn fac-save', text: 'SAVE LINES', onclick: async () => {
+                    // An emptied ear or voice line is saved empty: the operator turned it off.
+                    const body = { services: facDraft.services, lines: Object.fromEntries(Object.entries(facDraft.lines).filter(([n, l]) => n === 'language' || l.length
+                        || ((n === 'hearing' || n === 'voice') && ((facShown.lines || {})[n] || []).length))) };
+                    const r = await api.request('/faculties', 'PUT', body);
+                    if (!r || r.ok === false || r.error) return renderFaculties(`Not saved: ${(r && (r.why || r.error)) || 'no answer'}.`);
+                    facFound = {};
+                    await loadFaculties();
+                    facStatus('Saved. The next call walks the new lines.');
+                } }),
+                facEl('button', { class: 'fac-btn', text: 'undo changes', onclick: () => loadFaculties() }));
+            p.replaceChildren(head, facEl('div', { id: 'facStatus', class: 'fac-status', text: status }),
+                facEl('h3', { text: 'SERVICES' }), ...services, add, ...lines, kindRow, save);
+        }
         function handleKey(e) { if (e.key === 'Enter') send(); }
         window.onload = init;
     </script>
