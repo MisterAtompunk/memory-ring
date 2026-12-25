@@ -3,7 +3,7 @@
  (  \/  )(  __)(  \/  )(  _ \(  _ \( \/ )  (  _ \(_  _)( )( \ / __)
   )    (  ) _)  )    (  )(_) ))   / \  /    )   / _)(_  ) \ (( (_-.
  (_/\/\_)(____)(_/\/\_)(____/(_)\_) (__)   (_)\_)(____)(_)\_/ \___/
-                                            v4.0.0 // RELEASE
+                                            v4.1.0 // RELEASE
 ```
 
 ## WELCOME, ARCHITECT.
@@ -577,7 +577,7 @@ to learn through trial and error as tool results feed back into its context.
 
 2. CHECK THE STARTUP LOG:
    ```
-   🧠 Memory Ring Node v4.0.0 — The Mark Twain Update
+   🧠 Memory Ring Node v4.1.0 — The Mark Twain Update
       running on port 3141
    🔌 Hardware Profile: CORE
    📚 Word frequencies: 7792 words
@@ -595,7 +595,14 @@ to learn through trial and error as tool results feed back into its context.
    The entity operates with whatever capabilities are available.
 
 3. OPEN THE TERMINAL:
-   Navigate to `http://[YOUR_SERVER_IP]:3141` in your browser.
+   On the machine the node runs on, navigate to `http://localhost:3141` in your
+   browser.
+
+   **v4.1.0: from any other machine, set a key first.** With no key, the node
+   answers only its own machine, at `localhost`. Put
+   `MR_API_KEY=your-secret-key-here` in `.env`, start the node again, and
+   navigate to `http://[YOUR_SERVER_IP]:3141`. The page asks for the key once,
+   and keeps it in that browser. The other pages work the same way.
 
    **⚠️ Use `http://` not `https://`.** The server runs plain HTTP by default.
    If your browser auto-redirects to `https://`, you will get an SSL error.
@@ -619,7 +626,7 @@ to learn through trial and error as tool results feed back into its context.
    **[SAVE RING]** saves the selected ring to a file, without its private key
    (VIII).
 
-   Navigate to `http://[YOUR_SERVER_IP]:3141/chat.html` in your browser.
+   Navigate to `http://localhost:3141/chat.html` in your browser.
 
 5. SPEAK.
    It is listening.
@@ -661,7 +668,7 @@ simplified prompts they can digest. Every other model receives the full
 labeled prompt. An entry on the 🧠 panel can name its own tier.
 
 1. OPEN THE TERMINAL:
-   Navigate to `http://[YOUR_SERVER_IP]:3141/chat.html`
+   Navigate to `http://localhost:3141/chat.html`
 
 2. WAKE THE EYE:
    Click **[👁]** and grant camera permissions.
@@ -689,7 +696,8 @@ What it remembers shapes who it becomes.
 Browsers block camera and microphone access on non-HTTPS pages by default.
 If you access Memory Ring from the same machine (localhost), it works as-is.
 
-If you access it from another device on your network:
+If you access it from another device on your network, with a key set (IV,
+step 3):
 
 **OPTION A: BROWSER FLAGS (Quick & Easy)**
 
@@ -938,7 +946,7 @@ fovea that looks and then remembers is a second memory with different rules.
 
 ## VII. THE FORGE
 
-Navigate to `http://[YOUR_SERVER_IP]:3141/forge.html` in your browser.
+Navigate to `http://localhost:3141/forge.html` in your browser.
 
 The Forge is the workbench. On the node it works on the node's rings, and
 every change is made there, on the one copy the node holds. On its own, in any
@@ -955,7 +963,8 @@ Use it to:
 - Recall a memory and let it evolve: it is rewritten with the context it was
   recalled in, and the version before stays beside it as an echo, which
   fades.
-- Lay together memories of one relation (merge duplicates).
+- Lay together memories of one relation (merge duplicates). The newest thing
+  the ring was told stands. An answer that is still open isn't offered.
 - Keep the ring's milestones, its confirmed choices of cooperation and
   non-harm, and its credits, day by day.
 - Import a session from any LLM conversation. On the node, each exchange is
@@ -987,6 +996,14 @@ You may be the only node. That changes as more Memory Ring Nodes come online.
 dashboard, type the other node's address and port (`192.168.1.60:3141`), or
 its URL (`https://rings.example.com/holmes`), and press **[LINK]**. The link
 completes when its operator links back.
+
+**v4.1.0:** a hello is the meeting. The first one starts the relationship and
+mints once; pressing **[LINK]** again keeps the line and changes nothing.
+Questions asked and answered make a relationship heavier, so trust comes from
+what was said. Each pair of rings keeps its exchanges in order: a ring takes a
+hello or a question only if it was signed after the last one it took from
+that ring, so a copy sent again is turned away, with both times. A ring never
+signs earlier than it last signed, so one whose clock went back still talks.
 
 A ring that has linked yours, before you link it back, is at your door. The
 dashboard lists it under **At the door**, with its name, its address and where
@@ -1117,7 +1134,7 @@ compare   asking which of the things held what was just said is about
 read      reading a memory whole, when one line isn't enough to tell
 judge     the breach check: does this reply speak as the ring?
 audit     checking a reply against the data behind it, when it looks off
-lines     writing a memory that moves up into who the ring is
+lines     writing what moves up into who the ring is
 settle    writing a recalled memory again, in sleep
 dream     the dream
 ```
@@ -1198,6 +1215,11 @@ and a turn took between one and four minutes.
   an OpenAI-style server: the temperature, `top_p` 1.0, the most it may write,
   and `cache_prompt` false, so each call reads its prompt fresh (A fresh
   firing, in XII).
+  Ollama always reuses the start of a prompt it has read, and can't be asked
+  not to. On llama.cpp's server (Dec 23), reusing the start left sure readings
+  where they were and moved close ones by up to 0.18, or 0.04 when only the
+  system line was shared. So on Ollama a reading near a bar can come out on
+  either side of it, since the bars were set on fresh readings.
   The rest is the server's own. Both default to top-k 40. llama.cpp's server
   uses a min-p of 0.05, and Ollama of 0. An OpenAI-style server has no field
   for the repeat penalty, so the node records it as not applied, and llama.cpp's
@@ -1332,6 +1354,8 @@ look alone stays in the thalamus and fades, unless the entity asked for it.
    Replace IDENTITY_ID with the entity that should receive vision.
    Give each eye its own `SENSOR_LINE`. `SENSOR_WHERE` is the place it watches.
    Set `MR_API_KEY` when the node has one, or the node turns this eye away.
+   **v4.1.0:** a node with no key answers only its own machine, so an eye on
+   another machine needs the key set on the node and on the eye.
 
 6. **TEST THE VISION**
    ```
@@ -1374,6 +1398,9 @@ look alone stays in the thalamus and fades, unless the entity asked for it.
 ## X. API REFERENCE
 
 Memory Ring exposes REST endpoints. Any system that can make HTTP requests can interact with your entity.
+
+**v4.1.0:** with no `MR_API_KEY`, only the node's own machine is answered. With one
+set, send it with every request, in the `x-api-key` header.
 
 | Endpoint | Method | Description |
 |---|---|---|
@@ -1471,6 +1498,9 @@ DATA_PATH=./data
 
 # === SECURITY ===
 MR_API_KEY=your-secret-key-here
+# With no MR_API_KEY, the API answers only this machine, at localhost or
+# 127.0.0.1. Other rings still reach /net. A page from another site is turned
+# away, key or no key.
 # NETWORK_SECRET is no longer read: each ring is known by its key, and a
 # node answers only the rings its operator has linked.
 # TRUST_PROXY=loopback        # the TLS proxy trusted to say who posted (VIII)
@@ -1504,6 +1534,33 @@ runs on real 8B + moondream hardware in v3.4.0. The 4.0.0 cognitive engine,
 faculties router, and peer-to-peer protocol build directly on that proven floor
 and have been exercised across live multi-ring LLM runs, soak tests, and
 multi-node browser sessions.
+
+### 4.1.0: what has run
+
+```
+the trials              5.6's kit, which doesn't ship with the node: this build
+                        against a stand-in model that always picks the right
+                        line, so it tests the node and not a model's judgment.
+                        200 checks, run plain, with a night between everything
+                        said, with answers as long as the 8B's, speaking
+                        Ollama's API and an OpenAI-style one, and with the
+                        Raspberry Pi's settings, though not on a Pi. All held.
+a ring from 4.0.0       nineteen simulated days on 4.0.0, then opened on this
+                        build. Each of the six things he was asked about came
+                        back where he had last been told it was.
+the pages               the dashboard, the chat page and the Forge in a
+                        browser, on the node's machine and by its address on
+                        the network, with a key and without. The steps in IV
+                        too, followed to the letter, from the .env to the first
+                        thing said to him.
+the floor, on a real 8B eight nights with Holmes, on builds of Dec 23. In four
+                        he was told where a thing was, asked, put right, and
+                        slept. In four he worked something out, was told he
+                        was wrong, slept, and was asked again. On Dec 24, a
+                        turn on a stage with three pretend senses, where he
+                        spoke unasked. And the questions whose numbers are in
+                        XII.
+```
 
 ### 4.0.0: what has run
 
@@ -1982,7 +2039,8 @@ wrongly known   a telling the 8B takes for one it holds is kept with it when
 two of one name a telling whose odds split between two things of one name
                 brings both to mind when the two reach 0.7 together, and is
                 filed with neither, as new. Under that it brings neither.
-the time        what comes to mind is asked twenty things a call at most: on
+the time        what comes to mind is asked twenty things a call at most, or
+                nine on a model that writes a number digit by digit: on
                 the floor's 8B a call of fifteen took about 19 seconds, read
                 fresh.
                 Looking through a ring of thousands of subjects takes as long
@@ -2009,6 +2067,208 @@ who is speaking the ring learns a first name from what is said, and after
 ```
 
 ## XII. CHANGELOG
+
+### v4.1.0
+
+What the ring says when it is asked stays open until another line settles it,
+and the node's doors are narrowed. From a review of the repo by Claude 5.6
+(Dec 21 to 24), and its trial kits. The rings carry over as they were.
+
+**Before you upgrade:** with no `MR_API_KEY`, the node now answers only its
+own machine. If an eye or a page runs on another machine, set the key on both
+first.
+
+**What he keeps.** Told "No, it's behind the piano," 4.0.0 can't find the cat
+later, because the line it keeps never says "cat". In 5.6's ten simulated
+six-week lives, the right place was nowhere on his page in 561 of 1,230 asks
+on 4.0.0, and in none on 4.1.0. That's with a stand-in model that reads
+perfectly, so it shows what he keeps, not what the 8B does with it.
+
+**WHAT HE SAID:**
+- **An answer stays open.** An answer to a question keeps an open weight that
+  fades on the echo's clock and never grows, and closes about 45 memories on.
+  After a telling is read against what the ring was told, it is read against
+  what the ring said: "Which of the things you said is that about?" At 0.95 or
+  over it settles the answer. The eye's seeing and another ring's answer settle
+  it the same way. A question is never shown what the ring said. While it is
+  open an answer doesn't become part of him. As first built, one he had dreamed
+  of three times did, and then no line could put it right.
+- **The pair is one thing to remember.** An answer and what settled it are
+  said one way wherever they show: "Asked "Where is the letter?", I said
+  "Under the clock." The operator told me after: "It's in the desk drawer.""
+  The answer gets one use, right or wrong, and both get heavier each time the
+  pair comes back. What moves up is the pair's sentence, where it was the
+  question alone.
+- **How it felt, in sleep.** Asleep, the model reads each settled pair and
+  says how it feels, in a word or two. The pair says it when it comes back.
+  A feeling changes no weight.
+- **Which question it answers.** When that settles nothing, the model is shown
+  only the questions it was asked: "Which of those questions does that answer?"
+  A correction is often just another answer to the question. On the floor's 8B
+  the two together got 11 of 12 test lines right, where the first alone got 8.
+  A harder test came out lower. With six answers open, each as long as he gives,
+  the 8B closes 8 of 12 on lines that say the answer, 3 of 12 on lines that only
+  imply it, and, at the bar it ships with, none on 16 lines that answer nothing.
+- **One question, asked twice.** Then two answers to it are open. A card that
+  can't choose between two lines alike shares its odds between them, and neither
+  reaches a bar. So the odds of lines that ask the same question, in the same
+  words, are added up, and the one the card leaned to most is settled, the newer
+  on a tie. In three simulated six-week lives, with a card that splits its odds,
+  his page opened with the wrong place on 100 of 369 asks without this, and on
+  none with it.
+- **His own look counts.** What the ring finds when it goes to look settles an
+  answer too, and a telling settles the answer even when the reply is to go
+  and look.
+- **After a night.** A pair keeps its words through sleep, from the echo. Both
+  halves move up as one fact, with room for both. What he was put right about
+  stays on his list and comes back with the correction. On 4.1's first build,
+  four weeks of questions lost every correction within 5 to 23 days.
+- **What was told stays the fact.** A question that joins a thing he already
+  holds no longer replaces what he was told; only the lesson is said again.
+  When a thing is said again from something newer, sleep's account of the newer
+  one comes with it, where 4.0.0 kept the first one's.
+- **The question names its thing.** When a correction settles an answer and
+  says where the thing is now, the thing may be named in the question's words.
+  Told "The letter is under the clock.", asked where it is, and put right with
+  "It's in the desk drawer.", the floor's 8B slept and still said the clock,
+  because the reply opened "So now... The letter is under the clock." The
+  correction never said "letter", so its now line was refused. With the fix
+  the reply opens with the drawer, and he gave it as the newest telling. How
+  the thing is must still be said in the correction, and a question alone
+  still sets nothing.
+- **"Not that one"** on a reply whose telling settled the wrong answer breaks
+  the pair and opens the answer again. Pressed under a reply to a look, or to
+  another ring's answer, it now takes back what the look or the answer had
+  settled too, and the page offers it after a look. As first built, the page
+  said it was noted and nothing changed.
+- **The name in front.** A line on recall's list that doesn't name its thing
+  gets the name in front: the letter: "It's in the desk drawer now."
+- **The newest telling stands.** A thing that is part of him keeps the newest
+  thing he was told of it, whatever order its tellings became part of him in;
+  4.0.0 kept the last to arrive. Once a thing has moved, the line that had put
+  him right is no longer told as part of the news. In ten of 5.6's six-week
+  lives, eight things each moved two or three times, what came to mind had the
+  thing where it is now 512 times of 1,230 on 4.0.0, and 1,218 on 4.1.0. The
+  misses left are news that has joined a fact and waits to be said (MALLEABLE
+  AND INERT).
+- **Both questions settle at 0.95.** On the floor's 8B the second question's
+  first five right pairs came at 0.99 or 1.00, and its one wrong pair at 0.86
+  ("The letter is from my brother." for "Where is the letter?"). A wrong pair
+  costs more than a miss, because the real correction then finds nothing open.
+  The first question settled at 0.85 until the harder test, where it closed "Is
+  there a fire in the grate?" on a clock on the mantel (0.86) and "Is the horse
+  in the stable?" on a stable with a green door (0.90). A flat "You're wrong."
+  is still missed, and with six answers open, so was "Yes, that's right." That's
+  few readings to set a bar on.
+- **An answer after a look stays open.** Asked something it hadn't been told,
+  the 8B tried to remember before answering in five runs of six, and that
+  answer couldn't be put right. Now an answer reached by looking, or by asking
+  another ring, stays open like any.
+- **The pair comes back as one sentence.** When half of a pair comes to mind,
+  the page shows what he said, what he was told, and how it felt. It leaves
+  out his reply to being put right: on the 8B that was once a suspicion,
+  which he read again whole and repeated. What he was told keeps its start.
+- **His half gives way.** A pair too long for its line is cut in what he said,
+  down to 40 characters if need be, never in what he was asked or told. The
+  8B answers in 250 to 800 characters, so the correction fell off the end of
+  recall's line. In 5.6's replay of the two nights, with the 8B's own words,
+  asked "Did I tell you anything about a dentist?" nothing came to mind, where
+  4.0.0, which listed the telling itself, found it.
+- **On the 8B, wrong by himself and put right.** Asked a man's trade from the
+  red clay on his boots, he guessed a bricklayer, a laborer and a gardener on
+  three nights. Told the man was a dentist, his answer settled at 0.99 each
+  time. He slept, and asked again he said a dentist, as what the operator told
+  him. On the third night, with his half cut to fit, asked "Did I tell you
+  anything about a dentist?" he found it. On a fourth, with his answer in a few words
+  in the pair, asked again he said: "I recall attempting to deduce his trade,
+  and the operator kindly provided the answer."
+- **His answer, in a few words.** When an answer runs past 140 characters and a
+  line settles it, the model is asked once what the answer was, in a few words,
+  and the pair says those: "I said, in short: A bricklayer, a mason, or a
+  stoneworker." The 8B gets to its guess 200 to 300 characters in, past where
+  his half is cut, so before this nothing showed him what he'd got wrong. Of
+  14 answers it named its own 13 times. Once it made one up: he had said the
+  cat was called Biscuit, and it wrote "Nothing, as yet". So the words are kept
+  only when most of them are ones he said.
+- **Where the two disagree. Off as shipped.** What he said, and what he was
+  told, is what he expects. When a line shows either wrong, his page can say so
+  before he replies: what he had, and that what just came doesn't fit it. Each
+  is read by the odds of one word, with its own question and bar (`SAID_WRONG`,
+  `TOLD_WRONG`). On the floor's 8B neither holds, so both are off (floor 2). It
+  was sure of 3 of his 50 wrong answers, over three runs, and gave 0.07 to one
+  shown "a bare desk, with no letter on it". No other way of asking held. Of what
+  he was told, it caught a green door for a blue one and an empty drawer for the
+  key (0.99). But it cried wrong on an empty doorstep, against a man who had
+  been at the door that morning, whether Holmes had been told so (0.95) or had
+  said so (0.93). A model that can tell gone from wrong can turn either back on,
+  at 0.85.
+
+**WHO HE IS:**
+- **What became part of him can be wired. Off as shipped.** Once a story was
+  part of him, nothing was linked to it again: put right eight times, he kept
+  eight stories, and nothing laid them side by side. Now two that come to mind
+  in one turn, or that felt the same when he was put right, can be wired as two
+  memories are, by the same function. A wire that crosses its line moves up
+  what the stories share, as one line he writes asleep, and SELF shows it after
+  what his author wrote: "What I know of myself: I answer before I am sure." A
+  story belongs to one such pattern, as a memory does to one relation. What
+  nothing bears out fades and leaves, and the stories stay.
+- **The dials** are in `config.js`, each set where nothing changes:
+  `identity.wires` (0, and 8 turns it on), `identity.ceiling` (0, and 3), and
+  the level's `count` and `weight` (1 and 0). Set so, two six-week lives sent
+  the model the same 5,808 calls as the build before them, word for word, and
+  with only `identity.wires` at 8 they still did.
+- **Why they ship at 0.** On the floor's 8B (Dec 24) the line flattered him.
+  Of four stories where he had guessed wrong, he wrote "I deduce the truth,
+  hidden in the whispers of the unknown." The word he writes asleep didn't
+  sort the stories either. Two of the same kind got the same word 2 times in
+  26, and two of different kinds 6 times in 65, so wiring by it would join
+  them at random.
+
+**RECALL AND THE EYE:**
+- **The page fits the model.** The first time a page would show more than nine
+  lines, the node asks the model to write 17. One that writes it in one piece
+  gets pages of twenty; one that writes a digit at a time gets nine, since the
+  node reads one piece. Qwen-style models read line 12 as line 1 before.
+- **What he was told stands the gate down.** An eye open no longer overrules
+  what the ring was told: a question asking for detail makes it look unless
+  something it was told came to mind. Something it saw before still sends it to
+  look again.
+- **The dream draws evenly** from the fifteen newest. The old shuffle drew the
+  newest a quarter of the time.
+
+**THE NETWORK:**
+- **A hello is the meeting,** and only questions answered make a relationship
+  heavier. Three LINK presses made two rings trusted before.
+- **In order, per ring.** A copy of a signed question sent again is turned away.
+  A ring never signs earlier than it last signed.
+
+**THE DOORS:**
+- **No key, this machine.** With no `MR_API_KEY`, the API answers only the
+  machine the node runs on, at `localhost`. Other rings still reach `/net`. A
+  page opened from anywhere else says so, and what to do.
+- **Only the node's own pages.** A request from a page on another site is
+  turned away, key or no key, and a name pointed at the node from elsewhere is
+  turned away without a key. The `cors` package is gone.
+- **The key where it's needed.** The chat page, the dashboard and the Forge ask
+  for the key when the node turns them away, and the mic and speaker come back
+  once it's typed.
+- **A key stays with its address.** A saved model service keeps its key and
+  headers only while its address stays the same.
+
+**THE FORGE:**
+- **What is laid together by hand keeps the newest telling,** as what crosses
+  by itself does, and how the thing is now comes with it. 4.0.0 kept whichever
+  memory came last, even a question: told the key was under the mat, then on the
+  hook, and asked where it was, he kept the question and still said the mat.
+
+**THE LEVEL:**
+- **The level reads what grew:** what moved up from memory, not what the author
+  wrote. Every ring starts at Genesis. Holmes as shipped read Development
+  before. The level still opens nothing.
+- **It can weigh.** With `level.count` at 0 and `level.weight` at 1 it reads how
+  strongly what the ring knows of itself has been borne out, and not how many
+  stories it holds. It ships counting.
 
 ### v4.0.0 — The Mark Twain Update
 

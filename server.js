@@ -1,5 +1,4 @@
 const express = require('express');
-const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const fs = require('fs');
@@ -32,7 +31,10 @@ const app = express();
     catch (e) { console.error(`TRUST_PROXY is not an address Express can read (${e.message}). A proxy on this machine is trusted.`); app.set('trust proxy', 'loopback'); }
 }
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors());
+// No CORS (Dec 22, working-26). The node's own pages are served from its own
+// address and need none. Until working-26 every origin was let in, so a web
+// page open anywhere in the operator's browser could read the node (5.6's
+// read of the repo, Dec 21). WHO CAN REACH THE NODE, below, has the rest.
 // === PAYLOAD LIMITS (Route-Specific) ===
 // A ring, a picture, a recording or a file comes in big: its route reads it
 // up to 50 MB (heavyParser, on the route, after the key is checked). Every
@@ -66,9 +68,44 @@ const senseLimiter = rateLimit({
 });
 app.use('/api/sensory/', senseLimiter);
 app.use('/api/', apiLimiter);
+// === WHO CAN REACH THE NODE (Dec 22, working-26) ===
+// The API answers the node's own pages, and with no MR_API_KEY, only this
+// machine. 5.6's read of the repo (Dec 21) found it open three ways: every
+// origin let in, every interface listened on, and the key optional. Other
+// rings are not turned away: they reach /net, which is signed, and answers
+// only the rings this node has linked (THE NETWORK SCALE, in network.js).
+//   A request that says it came from a page (its Origin) is taken only from
+// the node's own: a web page open in the operator's browser runs on this
+// machine too, and with no key 5.6 set off a dream from a request any site
+// could send. A page reached through a TLS proxy names the proxy's address,
+// which the proxy passes on as Host or X-Forwarded-Host.
+//   With no key, the caller has to be on this machine, by its address and by
+// the name it asked for: a site can point a name of its own at 127.0.0.1, and
+// its pages would then be on this machine and send that name. With a key,
+// the key is the door, and the node answers wherever it can be reached.
+//   The rule is for /api only. Other rings reach /net by this node's address
+// on the network, which no list of local names holds (5.6, Dec 22).
+const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+const nameOfHost = h => { const s = String(h || '').trim().toLowerCase(); return s.startsWith('[') ? s.slice(0, s.indexOf(']') + 1) : s.split(':')[0]; };
+const fromThisMachine = ip => /^(127\.|::1$|::ffff:127\.)/.test(String(ip || ''));
+const hostOfOrigin = o => { try { return new URL(o).host.toLowerCase(); } catch (_) { return null; } };
+// The refusal says what to do, and the pages show it as it is. A machine that
+// opens the node by its own address on the network isn't "this machine" either,
+// so the address to use is in it (5.6, Dec 24).
+const NO_KEY = `Refused: with no MR_API_KEY set, this node answers only the machine it runs on, at http://localhost:${config.server.port}. To use it from anywhere else, set MR_API_KEY in its .env and start it again. A page asks for the key once, and a sense needs it in its own .env.`;
+app.use('/api', (req, res, next) => {
+    const origin = req.get('origin');
+    if (origin) {
+        const from = hostOfOrigin(origin);
+        const own = [req.get('host'), req.get('x-forwarded-host'), req.host].filter(Boolean).map(h => String(h).split(',')[0].trim().toLowerCase());
+        if (!from || !own.includes(from)) return res.status(403).json({ error: `Refused: this node answers its own pages, and this came from ${origin}.` });
+    }
+    if (!process.env.MR_API_KEY && !(fromThisMachine(req.ip) && LOCAL_NAMES.has(nameOfHost(req.get('host'))))) return res.status(403).json({ error: NO_KEY });
+    next();
+});
 // === API KEY AUTHENTICATION ===
 // Optional. If MR_API_KEY is set in .env, all /api routes require it.
-// If not set, the system runs open with a console warning.
+// If not set, only this machine can reach the API (WHO CAN REACH THE NODE).
 const requireAuth = (req, res, next) => {
     if (!process.env.MR_API_KEY) {
         return next(); // No key configured — open access
@@ -957,7 +994,10 @@ app.post('/api/network/ask/:identityId', async (req, res) => {
         const known = data.speaker && typeof data.speaker.name === 'string' ? data.speaker.name.trim() : '';
         const got = await network.ask(data, peer, question, { by: 'operator', ...(known ? { name: known } : {}) });
         if (got.told) {
-            mind.remember(data, mind.answerOf(got.told, data));
+            const heard = mind.remember(data, mind.answerOf(got.told, data));
+            // What it answered may settle what this ring said (AN ANSWER
+            // STAYS OPEN, in mind.js).
+            try { await mind.settleBy(data, heard); } catch (e) { console.warn(`\u{1f517} ASKED ${peer}: reading the answer against what this ring said failed: ${e.message}`); }
             data.lastActive = new Date().toISOString();
         }
         await storage.saveIdentity(identityId, data);
@@ -1071,7 +1111,7 @@ app.listen(config.server.port, (err) => {
         console.log(`📂 Chamber: ${tools.getChamberPath()}`);
     }
     if (!process.env.MR_API_KEY) {
-        console.warn(`⚠️  SECURITY: MR_API_KEY is not set. API endpoints are open. Set MR_API_KEY in .env to restrict access.`);
+        console.warn(`⚠️  MR_API_KEY is not set: the API answers only this machine, at localhost:${config.server.port}. Other rings still reach /net. Set MR_API_KEY in .env to use the pages or a sense from another machine.`);
     }
     // Other rings are known by their keys, and only rings this node has
     // linked are answered: a shared secret is no longer read.

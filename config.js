@@ -129,6 +129,14 @@ const PROFILES = {
         // A memory that crosses brings with it what it is linked to over the
         // ceiling, about three moments together; each memory keeps its
         // `capacity` heaviest links.
+        // Two parts of identity that fire together are wired as two memories
+        // are linked, by the link's own numbers, and their wire ticks on
+        // identity's clock. Each part keeps its `wires` heaviest. A wire that
+        // reaches identity's `ceiling` moves up what the two share, in one
+        // line (WHAT THEY SHARE, core/mind.js). The level reads `count` for
+        // each part that grew, and `weight` for each unit of weight of what
+        // crossed above identity. Fitted Dec 24 with wires, ceiling and
+        // weight at 0, so nothing forms and nothing crosses.
         // What the one speaking says they are or do ticks once per turn of
         // theirs, and is said again with the gain; a new one starts at
         // `start`. One never said again falls under the floor in about 230 of
@@ -156,12 +164,12 @@ const PROFILES = {
             thalamus: { decay: 0.5, gain: 1, confirm: 3, floor: 0.25, ceiling: 2.5, windowMs: 2500 },
             memory: { decay: 0.99, echo: 0.95, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 400 },
             record: { decay: 0.98, gain: 1, floor: 0.5 },
-            identity: { decay: 0.99, gain: 1, start: 1, face: 300, authored: 1200, headroom: 120 },
+            identity: { decay: 0.99, gain: 1, start: 1, wires: 0, ceiling: 0, face: 300, authored: 1200, headroom: 120 },
             link: { decay: 0.99, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 8 },
             person: { decay: 0.99, gain: 1, start: 1, floor: 0.1, capacity: 8 },
             network: { decay: 0.95, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 50, heartbeatMs: 60000, quietAfter: 3, show: 200 },
             faculty: { decay: 0.99, gain: 1, start: 1, floor: 0.1, ceiling: 3, heartbeatMs: 60000, quietAfter: 3 },
-            level: { development: 10, sovereign: 25 }
+            level: { count: 1, weight: 0, development: 10, sovereign: 25 }
         }
     },
     // Raspberry Pi / Low-Power Profile
@@ -182,12 +190,12 @@ const PROFILES = {
             thalamus: { decay: 0.5, gain: 1, confirm: 3, floor: 0.25, ceiling: 2.5, windowMs: 2500 },
             memory: { decay: 0.99, echo: 0.95, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 150 },
             record: { decay: 0.98, gain: 1, floor: 0.5 },
-            identity: { decay: 0.99, gain: 1, start: 1, face: 300, authored: 1200, headroom: 120 },
+            identity: { decay: 0.99, gain: 1, start: 1, wires: 0, ceiling: 0, face: 300, authored: 1200, headroom: 120 },
             link: { decay: 0.99, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 8 },
             person: { decay: 0.99, gain: 1, start: 1, floor: 0.1, capacity: 8 },
             network: { decay: 0.95, gain: 1, start: 1, floor: 0.1, ceiling: 3, capacity: 15, heartbeatMs: 60000, quietAfter: 3, show: 200 },
             faculty: { decay: 0.99, gain: 1, start: 1, floor: 0.1, ceiling: 3, heartbeatMs: 60000, quietAfter: 3 },
-            level: { development: 10, sovereign: 25 }
+            level: { count: 1, weight: 0, development: 10, sovereign: 25 }
         }
     }
 };
