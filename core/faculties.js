@@ -374,7 +374,15 @@ class Faculties {
             services: Array.isArray(next.services) ? next.services.filter(s => !(s && (s.fromEnv || (s.name in PROGRAM_LINE && s.program !== undefined)))).map(s => {
                 if (!s || typeof s !== 'object') return s;
                 // A key or headers left out keep what is set; the page never has them.
-                const was = old.services.find(o => o.name === s.name) || {};
+                // --- A KEY STAYS WITH ITS ADDRESS (Dec 22, working-26) ---
+                // Only while the service is at the same address, a trailing
+                // slash aside. Until working-26 they were kept by the
+                // service's name alone, so a service saved under its old name
+                // at a new address sent its old key there (5.6's read of the
+                // repo, Dec 21). A new address starts with neither.
+                const named = old.services.find(o => o.name === s.name);
+                const here = o => dialects.trimSlash(String(o.address || o.program || ''));
+                const was = named && here(named) === here(s) ? named : {};
                 return Object.assign({}, s,
                     s.key === undefined ? { key: was.key || null } : {},
                     s.headers === undefined ? { headers: was.headers || null } : {});
@@ -687,6 +695,23 @@ class Faculties {
         }
         if (!items.length) last = { status: 0, error: `the ${lineName} line has no entry to try`, endpoint: null, transport: null };
         return this.report(false, last, last && last.c, walk, t0, lineName);
+    }
+
+    // --- ONE ENTRY, ASKED BY NAME (Dec 22, working-26) ---
+    // A call put to one entry of the line by its key, not walked down it:
+    // recall asks this way how the card that answered writes its numbers
+    // (THE PAGE FITS THE CARD, in mind.js). Nothing ticks: it is a
+    // measurement, not a use of the line.
+    async callOne(kind, key, want) {
+        const t0 = Date.now();
+        const set = this.current();
+        const lineName = this.lineFor(kind, want.isDream, set);
+        const list = (set.lines[lineName] || []).filter(e => e && !e.off);
+        const c = this.order(lineName, list, set, kind, want).find(x => x.key === key);
+        if (!c) return this.report(false, { status: 0, error: `no entry ${key} on the ${lineName} line`, endpoint: null, transport: null }, null, [], t0, lineName);
+        const budget = config.budgets.modelCallMs;
+        const r = await this.tryEntry(c, kind, want, t0 + budget, budget);
+        return this.report(!!r.answered, r, c, [r.step], t0, lineName);
     }
 
     async tryEntry(c, kind, want, deadline, budget, profile = budget) {

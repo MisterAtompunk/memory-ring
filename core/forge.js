@@ -143,10 +143,30 @@ function recalled(data, id, context = '', now = nowIso()) {
 // relation is due to be said by the knower in its two lines the next time it
 // can be (MALLEABLE AND INERT): a hand lays them together, the knower words
 // what they are.
+//   WHAT JOINS BY HAND JOINS AS IT WOULD BY ITSELF (Dec 24). A crossing
+// (integrate(), in mind.js) keeps the newest telling as the fact, lets no
+// question take its place, and brings along how the thing is now. This kept
+// whichever came last. Told the key was under the mat, then on the hook, asked
+// where it was, and laid together here, 4.0.0 kept the question as its fact and
+// went on saying the mat. The first builds of 4.1 wrote "undefined" as the fact,
+// and a thing the ring had been put right about left its list. An answer still
+// open waits, as it does there, and isn't offered (5.6, Dec 24).
+const toldAt = (data, m) => { const t = memory.settledAnswerOf(data, m) ? m : memory.settlerOf(data, m) || m; return Date.parse(t.created) || 0; };
+const isTold = (data, m) => !!(memory.settledAnswerOf(data, m) || memory.settlerOf(data, m)) || memory.holdsTold(m, data);
+function takes(data, relation, m) {
+    const told = isTold(data, m), at = toldAt(data, m);
+    const waits = relation.newest && relation.newest.toldAt > (relation.factAt || 0) ? relation.newest.toldAt : 0;
+    if (told ? at >= Math.max(relation.factAt || 0, waits) : !waits) relation.newest = Object.assign(memory.newestOf(m), told ? { toldAt: at } : {});
+    if (told) relation.toldIn = true;
+    if (m === relation || !m.now || !m.now.thing || !m.now.is) return;
+    const since = m.now.at || m.created, was = relation.now ? Date.parse(relation.now.at || relation.created) || 0 : -1;
+    const said = memory.nowSaidOf(m, data.memories);
+    if ((Date.parse(since) || 0) >= was) relation.now = Object.assign({}, m.now, { at: since, by: m.now.by || memory.speakerOf(m) }, said ? { said } : {});
+}
 function groups(data) {
     const by = new Map();
     for (const m of (data.memories || [])) {
-        if (!m || m.isIdentity || m.echoOf) continue;
+        if (!m || m.isIdentity || m.echoOf || Number.isFinite(m.unsettled)) continue;
         const key = memory.relationOf(m);
         if (!key) continue;
         if (!by.has(key)) by.set(key, []);
@@ -162,11 +182,13 @@ function merged(data, ids, { name, line } = {}, now = nowIso()) {
     const ms = (Array.isArray(ids) ? ids : []).map(id => byId(data, id)).filter(Boolean);
     if (!ms.length) return refusal('there are no such memories');
     if (ms.some(m => m.isIdentity || m.echoOf)) return refusal('identity and echoes are not laid together again');
+    if (ms.some(m => Number.isFinite(m.unsettled))) return refusal('one of them is an answer that is still open, and it waits until something answers it or it fades');
     const key = memory.relationOf(ms[0]);
     if (!key || ms.some(m => memory.relationOf(m) !== key)) return refusal("they aren't one relation: who, where and the subject differ");
     const p = config.scales.identity;
     const tick = landing => {
         for (const r of data.memories) if (r && r.isIdentity && r.moved && r !== landing) r.weight = memory.weigh(Number.isFinite(r.weight) ? r.weight : p.start, 1, 0, p).w;
+        for (const r of data.memories) if (r && r.isIdentity && r.wires) memory.tickLinks(r, 'wires');
     };
     let relation = memory.heldAs(data, key);
     const order = ms.slice().sort((a, b) => String(a.created || '').localeCompare(String(b.created || '')));
@@ -181,15 +203,19 @@ function merged(data, ids, { name, line } = {}, now = nowIso()) {
             m.weight = p.start;
             m.since = 0;
             m.laidByHand = now;
-            m.newest = memory.newestOf(m);
+            takes(data, m, m);
             m.due = now;
             delete m.forIdentity;
             relation = m;
         } else {
-            tick(relation);
-            relation.weight = memory.weigh(Number.isFinite(relation.weight) ? relation.weight : p.start, 0, 1, p).w;
-            relation.since = (relation.since || 0) + 1;
-            relation.newest = memory.newestOf(m);
+            // The other half of a pair it holds is not a second time.
+            const other = memory.settledAnswerOf(data, m) || memory.settlerOf(data, m);
+            if (!other || (other !== relation && other.echoOf !== relation.id)) {
+                tick(relation);
+                relation.weight = memory.weigh(Number.isFinite(relation.weight) ? relation.weight : p.start, 0, 1, p).w;
+                relation.since = (relation.since || 0) + 1;
+            }
+            takes(data, relation, m);
             relation.due = relation.due || now;
             delete m.forIdentity;
             m.echoOf = relation.id;

@@ -235,9 +235,37 @@ class Record {
              + (Array.isArray(data.memories) ? data.memories.filter(m => m && m.isIdentity).length : 0);
     }
 
-    /** The level, from identity's mass. The ring's role label is left as its author wrote it. */
+    /**
+     * What grew: the relations that moved up from memory into identity. What
+     * the author wrote is who the ring starts as, and none of it is here.
+     */
+    grown(data) {
+        return data && Array.isArray(data.memories) ? data.memories.filter(m => m && m.isIdentity && m.moved && !m.echoOf).length : 0;
+    }
+
+    // --- THE LEVEL READS WHAT GREW (Dec 22, working-26) ---
+    // The level counts what moved up from memory, not what the author wrote:
+    // every ring starts at Genesis, whatever its author gave it, and its
+    // level is its own history. Mass stays what it is, all that identity
+    // holds, made and grown, and the hello still says it. Until working-26
+    // the level read mass, and four talents added in the Forge took Holmes
+    // from Development to Sovereign (5.6's run, Dec 21). Gates wait for a
+    // proven historical pattern; facts about the ring and the author's work
+    // earn nothing; the Forge keeps the made and the grown apart (whyNotItsAct,
+    // in forge.js). The level still opens nothing (How it works, Credits).
+    // The ring's role label is left as its author wrote it.
+    //
+    // --- THE LEVEL CAN WEIGH (Dec 24) ---
+    // The level had gates and no weight: it counted. A count of stories is
+    // not a proven pattern, and a wire that crossed is one, by how often it
+    // was borne out (WHAT THEY SHARE, in mind.js). So the level reads each
+    // part that grew at `count`, and each unit of weight above identity at
+    // `weight`. Fitted at 1 and 0, it counts as before.
+    proven(data) {
+        return data && Array.isArray(data.patterns) ? data.patterns.reduce((n, x) => n + (x && Number.isFinite(x.weight) ? x.weight : 0), 0) : 0;
+    }
     level(data) {
-        const t = config.scales.level, m = this.mass(data);
+        const t = config.scales.level, m = (t.count ?? 1) * this.grown(data) + (t.weight || 0) * this.proven(data);
         return m >= t.sovereign ? 'Sovereign' : m >= t.development ? 'Development' : 'Genesis';
     }
 

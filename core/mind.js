@@ -21,9 +21,9 @@ const { RENDER_CAP, weigh, HERE, remember, strengthen, isAnswer, isSystemTurn, e
         newestOf, used, fieldOf, speakerOf, capFirst, actWords, eventOf, lineOf: streamLineOf,
         episodeMembers, sourceOf, sourceWho, byWords, byTheAuthor, withOf,
         speakerWord, speakerKind, SPEAKER_KINDS, learnSpeaker, askedIn, isAct, isTheSpeakers, factualOf,
-        settledOf, holdWords, saidOf, answererOf, askerOf, wireTogether, linkedOver, tickSpeaker, whoTheyAre, aboutOf, makeEcho,
+        settledOf, holdWords, saidOf, answererOf, askerOf, wireTogether, tickLinks, linkedOver, tickSpeaker, whoTheyAre, aboutOf, makeEcho,
         dueFrom, dueLines, moreBehind, wordsAsSaid, headGist, linkedBy, LOOK_TAG, lookSaid, actsSaid, actLine,
-        cutWords, ASK_TAG, FOCUS_TAG, wordsMoved, settleEcho, wordsEchoOf, voiceOf, nowFrom, nowLines, nowSaidOf, NOW_SHOWN, speakerOffer, aboutKey, nameSpeaker, holdAbout, aboutCheckOf, wokeOf, asksOf, holdsTold } = require('./memory');
+        ended, shownWrong, restsOn, tellingOf, pairOf, SAID_CHARS, pairFactOf, wordsSaidOf, cutWords, ASK_TAG, FOCUS_TAG, wordsMoved, settleEcho, wordsEchoOf, voiceOf, nowFrom, nowLines, nowSaidOf, NOW_SHOWN, speakerOffer, aboutKey, nameSpeaker, holdAbout, aboutCheckOf, wokeOf, asksOf, holdsTold, pairSentenceOf, toldAfterOf, settledAnswerOf, answerWith, settlerOf } = require('./memory');
 // The chat page's delivery of what another ring answered: a system's turn.
 const ANSWER_DELIVERY = /^\s*\[ANSWER RECEIVED/i;
 // The page's turn after an ask that brought no answer (THE ERRAND KEEPS ITS
@@ -320,7 +320,13 @@ const shownOf = m => String(recalledBlockFor(m) || '').split('\n').slice(1).filt
 // Reading it whole is offered when its words as said run longer than what
 // RECORD shows of it (-ax's salon 15: at calls 328 and 370 an ask's account,
 // holding the answer, was told it was "less" than its ten words).
-const offersRead = m => !!m && moreBehind(m) && wordsAsSaid(m).length > shownOf(m).length;
+// The pair's sentence, when one half of a pair is what came to mind. What the
+// ring was told is shown as far as RECORD shows any telling: the input is read
+// whole as far as it can be, and only the ring's own half is cut sooner.
+const pairCameOf = (data, m, told = RENDER_CAP) => { if (!m || pairFactOf(m)) return ''; const p = pairOf(data, m); return p ? pairSentenceOf(data, p.a, p.t, told) : ''; };
+// Of a pair, there is more to read only when what the ring was told was cut.
+// Its own words are never offered it again.
+const offersRead = (m, data) => !!m && !m.short && moreBehind(m) && (pairCameOf(data, m) ? !!answerWith(data, m) && pairCameOf(data, m) !== pairCameOf(data, m, Infinity) : wordsAsSaid(m).length > shownOf(m).length);
 const shortAddress = a => String(a || '').slice(0, 10);
 function answerOf(item, data = null) {
     item = item || {};
@@ -927,7 +933,11 @@ const memoryLine = m => factualOf(m, { brief: true, asked: RENDER_CAP });
 // against 7, and others came to mind 35 times against 36 (runs-w18/page,
 // grade.txt). A person keeps what they were told as what they know, and the
 // times they were asked as when it came up.
-const leadOf =(data, g) => membersOf(g).find(m => holdsTold(m, data)) || null;
+// What is part of the ring is as new as its fact, not as the memory it began as:
+// told the letter had moved, and then moved again, the first move was still the
+// newest memory once the second had joined, and led (5.6, Dec 23).
+const toldLast = m => (m.isIdentity && m.factAt) || Date.parse(m.created) || 0;
+const leadOf = (data, g) => membersOf(g).filter(m => holdsTold(m, data)).reduce((best, m) => (!best || toldLast(m) > toldLast(best) ? m : best), null);
 // --- TRYING AGAIN, A THING BY THE TELLING THAT NAMED IT (Dec 14, working-21) ---
 // The first call shows a thing as it is now, by its newest telling. A look,
 // trying again, shows it by its first telling, the one that named it, so a
@@ -1022,6 +1032,43 @@ const WHICH_ASK = 'Which of the things you hold is that about? Write only the nu
 // one by one, and as many characters as a call's lines take at 2,048, more
 // on a bigger window. A longer page is spread across calls.
 const WHICH_LINES = 20, WHICH_ROOM = 2400;
+// --- THE PAGE FITS THE CARD (Dec 22, working-26) ---
+// Twenty numbers can be named one by one only by a card that writes 12 as
+// one token. Qwen-style models write it "1" then "2", and with the first
+// token read, line 12 counted as line 1 (5.6's read of the repo and its run,
+// Dec 21; trial 4 of 5.6's kit: shown 16 lines, the card wrote "1" for line
+// 13). So the first time a page would hold more than nine lines for a card,
+// the node asks that card once to write 17. Written whole, its pages hold
+// twenty; written as "1", or not answered, nine, which every card writes
+// whole. The log says which, once a card. The page is cut for the card now in
+// front of the line; when another card answers it, one that writes by digit,
+// that page is asked again in nines (5.6, Dec 22: the card in front can fail
+// on the recall call itself).
+const PAGE_DIGITS = 9;
+const PAGE_ASK = 'Write only the number 17.';
+const PAGE_OF = new Map();   // a card's key → the lines its pages hold
+async function pageFor(data, key) {
+    if (!key) return PAGE_DIGITS;
+    if (PAGE_OF.has(key)) return PAGE_OF.get(key);
+    const wrote = await llm.completeOn(key, MEMORY_OF(nameOfRing(data)), PAGE_ASK, gateCall({ kind: 'compare', maxTokens: 1 }));
+    const call = llm.lastCall;
+    if (!call || !call.ok || call.empty) return PAGE_DIGITS;   // asked again next time
+    const whole = /^\W*17\b/.test(String(wrote));
+    PAGE_OF.set(key, whole ? WHICH_LINES : PAGE_DIGITS);
+    console.log(`\u{1f4cf} PAGE: ${call.model || key} writes 17 ${whole ? 'whole' : `as "${String(wrote).trim()}"`}, so a page of recall holds ${PAGE_OF.get(key)} lines`);
+    return PAGE_OF.get(key);
+}
+// Lines cut into pages of at most `most`, each within the room a call has.
+function pagesOf(lines, most) {
+    const room = WHICH_ROOM * Math.max(1, windowOf() / 2048);
+    const pages = [];
+    for (const x of lines) {
+        const last = pages[pages.length - 1];
+        if (last && last.length < most && last.reduce((n, y) => n + y.line.length, 0) + x.line.length <= room) last.push(x);
+        else pages.push([x]);
+    }
+    return pages;
+}
 // A thing, as the call shows it: its newest telling in its own words, then
 // who said it. A settled one by its account, and one that is no exchange by
 // its name and what it holds.
@@ -1039,11 +1086,56 @@ function whichLineOf(data, g, { again = false } = {}) {
     if (!lead) return '';
     const flat = t => String(t ?? '').replace(/\s+/g, ' ').trim();
     const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : t);
+    // The pair's sentence stands before sleep and after it, and an account that
+    // doesn't name its thing has the name in front, as words do (THE NAME IN
+    // FRONT, below). Sleep writes each half again on its own, and as first built
+    // that account came first here: put right in the evening, he had no line
+    // that named the letter in the morning, and nothing came to mind (5.6's
+    // kit, trial 7).
+    // An answer that is part of the ring, with what settled it, is its fact, and
+    // what settled it, where it stands under a subject of its own, is its own
+    // words again: the one sentence is on the list once.
+    const pairLine = t => { const l = fitPair(flat(t), PAIR_LINE); return cut(namesIt(l, g.what) ? l : `${flat(g.what)}: ${l}`, GRAIN_CAP * 2); };
+    const fact = pairFactOf(lead);
+    if (fact) return pairLine(fact);
+    const answer = answerWith(data, lead);
+    if (answer && !(pairFactOf(answer) && subjectKey(thingsOf(answer).what) !== subjectKey(g.what))) return pairLine(pairSentenceOf(data, answer, lead));
+    const story = shownWrong(lead, data) ? pairOf(data, lead) : null;
+    if (story) return pairLine(pairSentenceOf(data, story.a, story.t));
     const settled = settledOf(lead);
-    if (settled) return cut(flat(settled), 130);
-    if (isExchange(lead) && lead.why) return cut(`"${flat(lead.why)}" (${String(askerOf(lead)).replace(/\s+(said|asked|reported)$/, '')})`, 150);
+    if (settled) return cut(namesIt(settled, g.what) ? flat(settled) : `${flat(g.what)}: ${flat(settled)}`, 130);
+    // --- THE NAME IN FRONT (Dec 22, working-26) ---
+    // A line that settled an answer is the pair's sentence, which names what
+    // was asked (ONE SENTENCE FOR THE PAIR, in memory.js). A line whose words
+    // don't name its thing has the name put in front: told "The letter is
+    // under the clock.", then "It's in the desk drawer now.", the newest
+    // telling was the letter's line, and nothing on the list named the letter
+    // (5.6's kit, trial 3, Dec 22; 4.0.0 did the same with no answer open).
+    if (isExchange(lead) && lead.why) {
+        const line = `"${flat(lead.why)}" (${String(askerOf(lead)).replace(/\s+(said|asked|reported)$/, '')})`;
+        return cut(namesIt(lead.why, g.what) ? line : `${flat(g.what)}: ${line}`, 150);
+    }
     return cut(`${flat(g.what)}: ${flat(lead.narrative || lead.what)}`, 110);
 }
+// --- HIS HALF GIVES WAY (Dec 23) ---
+// A pair that runs past its room is cut in what the ring said, never in what
+// it was asked or told. The floor's 8B answers in 250 to 800 characters, so
+// its half came at full length every time, and recall's line was cut at the
+// end, where the correction is. Told that a man was a dentist, no line on the
+// list said dentist, and asked about a dentist nothing came to mind. 4.0.0
+// listed the telling itself (5.6, from the two nights of Dec 23). A long pair
+// that moved up lost the front of its question the same way.
+const PAIR_LINE = 220, OWN_LEAST = 40;
+const fitPair = (t, room) => {
+    const over = t.length - room;
+    return over <= 0 ? t : t.replace(/(, I said ")([^"]*)(")/, (all, a, own, z) => `${a}${headGist(own, Math.max(OWN_LEAST, own.length - over))}${z}`);
+};
+// Whether words name a thing: any word of its name, of three letters or
+// more, is in them. It decides only whether a name goes in front of a line
+// (THE NAME IN FRONT), never what the line is about.
+const NAME_SKIP = new Set(['the', 'his', 'her', 'its', 'our', 'your', 'their', 'and', 'about', 'what', 'who', 'that', 'this', 'one', 'ones', 'from', 'with', 'for']);
+const wordsOfName = t => (String(t || '').toLowerCase().replace(/['\u2019]s\b/g, '').match(/[a-z0-9]+/g) || []).filter(w => w.length >= 3 && !NAME_SKIP.has(w));
+const namesIt = (words, name) => { const n = wordsOfName(name); if (!n.length) return true; const w = new Set(wordsOfName(words)); return n.some(x => w.has(x)); };
 // The call, as it is put: the lines, then what was just said, then the question.
 function whichOf(data, lines, said, { words = '' } = {}) {
     return { system: MEMORY_OF(nameOfRing(data)),
@@ -1093,19 +1185,22 @@ function noOdds(call) {
 async function fireOn(data, subjects, said, { words = '', raw = '', again = false } = {}) {
     const asks = askedOf(raw);
     const shown = subjects.filter(g => leadOf(data, g)).map(g => ({ g, line: whichLineOf(data, g, { again }) }));
-    const room = WHICH_ROOM * Math.max(1, windowOf() / 2048);
-    const calls = [];
-    for (const x of shown) {
-        const last = calls[calls.length - 1];
-        if (last && last.length < WHICH_LINES && last.reduce((n, y) => n + y.line.length, 0) + x.line.length <= room) last.push(x);
-        else calls.push([x]);
-    }
+    // The page is cut for the card now in front (THE PAGE FITS THE CARD).
+    const front = shown.length > PAGE_DIGITS ? faculties.first('compare') : null;
+    const calls = pagesOf(shown, front ? await pageFor(data, front.key) : WHICH_LINES);
     const fired = [];
-    for (const part of calls) {
+    for (let i = 0; i < calls.length; i++) {
+        const part = calls[i];
         const { system, user } = whichOf(data, part.map(x => x.line), said, { words });
         const answer = await llm.complete(system, user, gateCall({ kind: 'compare', odds: true, maxTokens: 1 }));
         const call = llm.lastCall;
         if (!call || !call.ok || call.empty) continue;
+        // Another card answered, and it writes numbers by digit: the page is
+        // asked again, in its pages.
+        if (part.length > PAGE_DIGITS && call.entry && !(front && call.entry === front.key)) {
+            const most = await pageFor(data, call.entry);
+            if (part.length > most) { calls.splice(i + 1, 0, ...pagesOf(part, most)); continue; }
+        }
         if (!Array.isArray(call.odds) || !call.odds.length) noOdds(call);
         const led = [...numberOdds(answer, call.odds)].filter(([n]) => n >= 1 && n <= part.length).sort((x, y) => y[1] - x[1]).map(([n, p]) => ({ g: part[n - 1].g, p }));
         if (led.length && led[0].p >= FIRE_FLOOR) fired.push(Object.assign(led[0], { sure: true }));
@@ -1140,6 +1235,290 @@ async function fireOn(data, subjects, said, { words = '', raw = '', again = fals
 // four at most: on working-14's canon-night floor "letter" and "note" fired
 // and never reached the reply, since the three lines went to three copies of
 // one old question in the subject before them.
+// --- AN ANSWER STAYS OPEN (Dec 22, working-26) ---
+// What the ring says when it is asked is its own, and a line never confirms
+// itself (sensoryBus.js). So an answer stays open, until another line
+// settles it: the operator, the eye, or another ring. Open, it is a weight
+// on the exchange (`unsettled`), on the one function: it starts at 1, ticks
+// at the echo's rate on memory's clock, and never gains, so about 45 writes
+// on it closes (memory.js). An "I don't know" stays open too: a later telling
+// that answers the question can land on it.
+//   An open answer is never shown to a question. A question is answered from
+// what was told, for the reason working-15 and working-18 found: shown its
+// own replies, the ring said them back, in 8 of 10 wrong answers (WHAT A
+// SUBJECT IS FIRED ON).
+//   A telling is first read clean, against what the ring was told, as
+// before. Then, whether that filed it or not, the knower is shown the open
+// answers, newest first, one page: what it said, and what it was asked, and
+// "Which of the things you said is that about?" At ANSWER_FLOOR or over the
+// answer is settled: a telling that filed nowhere is filed with it, the two
+// are one episode (ONE SENTENCE FOR THE PAIR, in memory.js), and once the
+// reply is made the answer gets its one use, the second line memory.js
+// already counts ("A second line gives a use as well, as it moves a percept
+// up a scale: another ring asked, the instrument checked, or the operator
+// corrected"), and closes. The use is the same whether the line confirmed
+// it or corrected it: one sting makes the memory last, as with Cott's toads,
+// and the words say which it was.
+//   5.6 found the gap (Dec 21): it told the node Paul's words, a flat "you're
+// wrong", the eye seeing a train ticket, and Dupin's answer, and none reached
+// Holmes's deduction. Settling only where filing failed meant he was never
+// put right about a thing he'd been told of (5.6's kit, trial 2); settling
+// whatever the filed thing held, with no call, would have put "The maid
+// took the letter" on "When did it come? This morning." On the floor's 8B,
+// "is that about" set no wrong pairs in 12 (5.6's twelve tellings, five that
+// should settle nothing), and missed "It's in the desk drawer.", "You're
+// wrong." and the ticket (runs-w26, which-wording.out); "does that show was
+// right or wrong" and "does that answer, confirm or correct" missed one more
+// each. With the gather's name in front of a telling that doesn't name its
+// thing, the drawer stayed at 0.00 (name-in-front.out), so it goes in as it
+// was said.
+const WHICH_SAID_ASK = 'Which of the things you said is that about? Write only the number. If it is about none of them, write 0.';
+const openAnswersOf = (data, skip = new Set()) => (data && Array.isArray(data.memories) ? data.memories : [])
+    .filter(m => m && Number.isFinite(m.unsettled) && !m.echoOf && !m.isIdentity && !skip.has(m.id))
+    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+// A dream can use an open answer, and sleep then writes it again: its words are
+// its echo's, and when those have faded it is shown as sleep kept it. As first
+// built it was shown as: Asked "", you said "", and nothing could settle it
+// (5.6's kit, trial 7).
+function answerLineOf(data, m) {
+    const flat = t => String(t ?? '').replace(/\s+/g, ' ').trim();
+    const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}\u2026` : t);
+    const { asked, said } = wordsSaidOf(data, m);
+    if (!asked && !said && settledOf(m)) return cut(flat(settledOf(m)), 240);
+    return `Asked${m.whySource === 'peer' && m.who ? ` by ${m.who}` : ''} "${cut(flat(asked), 100)}", you said${m.short ? `, in short: ${flat(m.short)}` : ` "${cut(flat(said), 140)}"`}`;
+}
+// --- WHICH QUESTION IT ANSWERS (Dec 23) ---
+// A line that puts him right is often just another answer to the question he
+// was asked: "It's in the desk drawer." answers "Where is the letter?" (5.6,
+// Dec 22). So when "Which of the things you said is that about?" settles
+// nothing, the knower is shown the questions alone, and asked which one the
+// line answers. On the floor's 8B (runs-w26, which-question.out), shown the
+// questions, it settled the drawer at 0.99 where the first question gave 0.00,
+// the eye's train ticket at 1.00 where it gave 0.30, and the drawer after "I
+// don't know" at 0.99 where it gave 0.32. It can't reach "Yes, that's right.",
+// which answers no question, and the first question does, at 1.00. Each reads
+// what the other misses, so both are asked, the second only when the first
+// settles nothing: 10 of 5.6's 12 together. Neither reaches "You're wrong."
+// The second paired one line wrongly in the 12: "The letter is from my
+// brother." with "Where is the letter?", at 0.86.
+// So the second question has a bar of its own, over that one and under the
+// rest. A wrong pair costs more than a miss: the answer closes on it, and the
+// real correction, a line later, finds nothing open to land on (5.6, Dec 22).
+//   ONE BAR FOR BOTH (Dec 24). It costs that whichever question makes the pair,
+// and the first had closed at FILE_FLOOR. Shown six open answers, each as long
+// as he gives (does-it-land.out), the floor's 8B closed "Is there a fire in the
+// grate?" by it on a clock on the mantel, at 0.86, and "Is the horse in the
+// stable?" on a stable with a green door, at 0.90. At this bar both stay open,
+// and all it had closed rightly still close: 8 of 12 lines that say the answer,
+// and 3 of 12 that only imply it. With six open, "Yes, that's right." closed
+// nothing (MR Claude and 5.6, Dec 24).
+//   ONE QUESTION, ASKED TWICE (Dec 24). Asked where the letter is on Monday and
+// again on Tuesday, he has two open answers to one question, and "It's in the
+// desk drawer." answers both. The numbers compete in the one call, so a card
+// that can't choose between two lines alike shares its odds out, and neither
+// reaches a bar, though it was sure of the question. So the lines that ask the
+// same thing in the same words are added up, and the one the card leaned to most
+// is settled, the newer on a tie. In three simulated six-week lives, with a card
+// that splits, the page opened with the wrong place on 100 of 369 asks without
+// this, and on none with it (5.6, Dec 24). As first built the newer was always
+// settled. Asked "Where is it?" of the key and then of the letter, and told "No,
+// the key is on the hook.", his answer about the letter closed on it, though the
+// card was sure of the other: a real card gives every line some odds (found by
+// MR Claude, Dec 24).
+const ANSWER_FLOOR = 0.95;
+const WHICH_QUESTION_ASK = 'Which of those questions does that answer? Write only the number. If it answers none of them, write 0.';
+async function whichSaid(data, said, { skip = new Set() } = {}) {
+    const open = openAnswersOf(data, skip);
+    if (!open.length) return null;
+    const lines = open.map(m => ({ m, line: answerLineOf(data, m) }));
+    const front = lines.length > PAGE_DIGITS ? faculties.first('compare') : null;
+    let page = pagesOf(lines, front ? await pageFor(data, front.key) : WHICH_LINES)[0];
+    const short = t => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > 50 ? `${s.slice(0, 49)}\u2026` : s; };
+    const questionOf = m => wordsSaidOf(data, m).asked || settledOf(m) || '';
+    // One reading of the page: the line that led, at what odds, or null when
+    // the call failed. A card that writes numbers by digit, answering a page
+    // cut for another, has its page cut again, the newest kept.
+    const read = async (head, lineOf, ask) => {
+        for (let tries = 0; tries < 2; tries++) {
+            const user = `${head}\n${page.map((x, i) => `${i + 1}. ${lineOf(x)}`).join('\n')}\n\n${said}\n${ask}`;
+            const answer = await llm.complete(MEMORY_OF(nameOfRing(data)), user, gateCall({ kind: 'compare', odds: true, maxTokens: 1 }));
+            const call = llm.lastCall;
+            if (!call || !call.ok || call.empty) return null;
+            if (page.length > PAGE_DIGITS && call.entry && !(front && call.entry === front.key)) {
+                const most = await pageFor(data, call.entry);
+                if (page.length > most) { page = page.slice(0, most); continue; }
+            }
+            if (!Array.isArray(call.odds) || !call.odds.length) noOdds(call);
+            const by = new Map();   // a question → the line the card leaned to most among those that ask it (the newer on a tie), the odds of them all, and that line's own
+            for (const [n, p] of numberOdds(answer, call.odds)) {
+                if (n < 1 || n > page.length) continue;
+                const q = questionOf(page[n - 1].m).toLowerCase().match(/[\p{L}\p{N}]+/gu), key = q ? q.join(' ') : `line ${n}`, had = by.get(key);
+                by.set(key, had ? [p > had[2] || (p === had[2] && n < had[0]) ? n : had[0], had[1] + p, Math.max(had[2], p)] : [n, p, p]);
+            }
+            return [...by.values()].map(([n, p]) => [n, p]).sort((x, y) => y[1] - x[1])[0] || [0, 0];
+        }
+        return null;
+    };
+    const about = await read('The things you said, numbered:', x => x.line, WHICH_SAID_ASK);
+    if (!about) return null;
+    let led = about, how = '';
+    if (led[1] < ANSWER_FLOOR) {
+        const asked = page.some(x => questionOf(x.m)) ? await read('The questions you were asked, numbered:', x => questionOf(x.m), WHICH_QUESTION_ASK) : null;
+        if (asked && asked[1] >= ANSWER_FLOOR) { led = asked; how = ', as an answer to what was asked'; }
+    }
+    if (!led[0] || led[1] < ANSWER_FLOOR) {
+        console.log(`\u{1f5c2} OPEN: ${page.length} answer${page.length === 1 ? '' : 's'} open, ${about[0] ? `"${short(wordsSaidOf(data, page[about[0] - 1].m).said || settledOf(page[about[0] - 1].m))}" led at ${about[1].toFixed(2)}, under ${ANSWER_FLOOR}` : 'none led'}: nothing settled`);
+        return null;
+    }
+    const m = page[led[0] - 1].m;
+    console.log(`\u{1f5c2} SETTLES: "${short(wordsSaidOf(data, m).said || settledOf(m))}" (asked "${short(questionOf(m))}") at ${led[1].toFixed(2)}${how}`);
+    return { m, p: led[1] };
+}
+// --- WHERE THE TWO DISAGREE (Dec 23) ---
+// Being put right takes something to be wrong against. On the two nights of
+// Dec 23 the floor's 8B worked out a man's trade, was told "He's a dentist.",
+// slept, and felt "Elementary". Its guess came at 280 and 209 characters of its
+// answer, past every cut, so nothing it was shown held what it had got wrong.
+// People do this too: told the answer, they remember having been nearer to it
+// than they were (hindsight; Fischhoff, 1975). What puts them right is what
+// they had counted on. A stair that isn't there is known before anyone has
+// said a word. Paul, Dec 23: "what corrects me?" gait.js has it for the legs:
+// "Where the two disagree, something happened that neither can report alone."
+//   What the ring said is what it expects. So when a line settles an answer,
+// the knower is asked two short things before the reply, one at a time:
+//   its answer in a few words, when it ran longer than a pair has room for,
+//     shown its own words and not the line that came;
+//   and whether, given what came, it was wrong.
+// Where the two agree nothing is said. Where they don't, the reply's page says
+// so then (NOT WHAT YOU EXPECTED, in buildSystemPrompt), and the pair is marked.
+// It moves no weight: the line that arrived gave the pair its one use.
+// --- HIS ANSWER, IN A FEW WORDS ---
+const SHORT_ASK = 'What was your answer, in a few words? Write only those words.';
+const SHORT_MOST = 100;
+//   THE FEW WORDS ARE HIS (Dec 24). The floor's 8B was asked this of 14 answers
+// and once made one up: Holmes had said the cat was called Biscuit, and it
+// wrote "Nothing, as yet" (what-does-he-share.out). That holds no number and no
+// name, so settleFault let it by, and the pair would have said so for good. So
+// of the words it brings that the question didn't have, most must be words he
+// said, and one that brings none must be all his. Where they aren't, the pair
+// keeps his own words, cut (HIS HALF GIVES WAY). It keeps the other 13, and all
+// three from the nights of Dec 23 (5.6, Dec 24).
+function hisWords(asked, said, got) {
+    const plain = t => String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+    const his = new Set(getTokens(said)), all = new Set(plain(said)), q = new Set(getTokens(asked));
+    const brings = getTokens(got).filter(w => !q.has(w));
+    return brings.length ? brings.filter(w => his.has(w)).length * 2 > brings.length : plain(got).every(w => all.has(w));
+}
+async function inShort(data, a) {
+    if (!a || a.short) return;
+    const { asked, said } = wordsSaidOf(data, a);
+    if (!asked || said.length <= SAID_CHARS) return;
+    const raw = await llm.complete(MEMORY_OF(nameOfRing(data)), `Asked "${asked}", you said "${said}"\n\n${SHORT_ASK}`, gateCall({ kind: 'gather', maxTokens: 24 }));
+    const call = llm.lastCall;
+    if (!call || !call.ok || call.empty) return;
+    const got = (String(raw || '').split(/\r?\n/).map(l => l.replace(/\*+/g, '').trim()).find(Boolean) || '').replace(/^["\u201c'\s]+|["\u201d'.\s]+$/g, '')
+        .replace(/^(?:(?:I|you) (?:said|answered)(?: that)?|(?:my|your) answer was(?: that)?)[,:]?\s+/i, '').replace(/"/g, "'");
+    const fault = got.length > SHORT_MOST ? 'it is too long' : settleFault(`${asked} ${said}`, got) || (hisWords(asked, said, got) ? null : "it isn't what he said");
+    console.log(`\u{1f4dd} IN SHORT: ${fault ? `not kept, ${fault}: ` : ''}"${got.slice(0, 120)}"`);
+    if (!fault) a.short = got;
+}
+// Whether what came shows that what was held was wrong. Read as the other
+// readings are, by the first word's odds, and at the bar a telling files at.
+// Put as "wrong", a line that has nothing to do with it, and one that bears it
+// out, are both a no.
+//   What it said and what it was told are read apart, each by a question of its
+// own, the first word that says it doesn't fit, and the odds that word has to
+// reach. A floor over 1 turns that reading off: an answer is still kept in a
+// few words.
+// Both ship off. Of his own answers, the floor's 8B said wrong of none of 12
+// that were, and of one of 15 that weren't (who-is-you.js, Dec 24): Holmes had
+// said a dentist came to the door that morning, and his eyes found the doorstep
+// empty. It read 0.93, so his page would have told a man who was right that he
+// was wrong. Asked about him by name, about no one, or as a reader not told
+// whose memory it is, no way held. Set the floor back to 0.85 for a model that
+// can tell (5.6, Dec 24).
+const SAID_WRONG = { ask: 'Were you wrong? Write yes or no.', word: /^\W*yes\b/i, floor: 2 };
+// Of what he was told (do-they-disagree.js, Dec 24): it cried wrong on lines
+// that fit but say "empty" or "bare" of something else. Told the man at the door
+// that morning was a dentist, and shown an empty doorstep, it read 0.95; told
+// the letter was on the desk, and shown a bare hall, 0.94. None of four other
+// ways of asking held either. An empty doorstep says the man has gone, not that
+// he was never there. Set the floor back to 0.85 for a model that can tell
+// (MR Claude, Dec 24).
+const TOLD_WRONG = { ask: 'Was what you were told wrong? Write yes or no.', word: /^\W*yes\b/i, floor: 2 };
+async function wasWrong(data, held, line, how = SAID_WRONG) {
+    if (how.floor > 1) return false;
+    const raw = await llm.complete(MEMORY_OF(nameOfRing(data)), `${held}\n\n${line}\n${how.ask}`, gateCall({ kind: 'compare', odds: true, maxTokens: 1 }));
+    const call = llm.lastCall;
+    if (!call || !call.ok || call.empty) return false;
+    const yes = t => how.word.test(String(t ?? ''));
+    const p = Array.isArray(call.odds) && call.odds.length ? call.odds.filter(x => yes(x.token)).reduce((n, x) => n + x.p, 0) : yes(raw) ? 1 : 0;
+    console.log(`\u{1f9b6} ${p >= how.floor ? "DOESN'T FIT" : 'FITS'}: wrong at ${p.toFixed(2)}: ${held.replace(/\s+/g, ' ').slice(0, 120)}`);
+    return p >= how.floor;
+}
+async function answerWasWrong(data, a, line) {
+    await inShort(data, a);
+    return wasWrong(data, answerLineOf(data, a), line);
+}
+// --- WHAT IT WAS TOLD CAN BE WRONG TOO ---
+// A line never confirms itself (sensoryBus.js), whoever's it is. What the ring
+// was told is what it expects as well: told the letter was on the desk, and
+// sent to look, Holmes was shown a bare desk and the telling side by side, and
+// nothing said that one had undone the other (5.6, Dec 23). So what it was told
+// is read the same way against another line: its own eyes, another ring, or
+// another teller. The same teller's later word is news of the thing (WHAT IS
+// SO NOW), and is not read. And when an answer turns out wrong, what it leaned
+// on is read too: told the clock, asked, and told the drawer, Holmes was put
+// down as wrong for what he had been told, and felt "Deceived".
+const toYou = t => t.replace(/^My senses/, 'Your senses').replace(/^I looked/, 'You looked').replace(/ told me( after)?: /, ' told you$1: ');
+const toldLineOf = (data, t) => { const said = tellingOf(data, t, RENDER_CAP); return t.isIdentity && said.startsWith(String(t.grain)) ? `What you hold: ${said}` : toYou(said); };
+// Which line a thing came by: the ring's own eyes, another ring, or the one
+// speaking. One speaking before the ring knew their name is the same one.
+const lineBy = m => (isAnswer(m) ? `ring ${answererOf(m)}` : ofItsMoment(m) ? 'eyes' : `told ${(m.speaker && m.speaker.name) || ''}`.trim());
+const sameLine = (a, b) => a === b || (/^told\b/.test(a) && /^told\b/.test(b) && (a === 'told' || b === 'told'));
+// What it was told and still goes by: a telling nothing has yet undone, or a
+// fact that rests on one. What became part of it is read too: that is what it
+// leans on most. What its author wrote is not, being who it is and not
+// something it was told; nor is what its own eyes saw.
+const goesBy = (data, m) => {
+    if (!m || m.echoOf || !holdsTold(m, data) || (m.isIdentity ? !(m.moved && m.grain && m.toldIn) || m.undone : m.settledBy)) return false;
+    const t = restsOn(data, m);
+    return (isExchange(t) || isAnswer(t)) && !ofItsMoment(t) && !(t.tags || []).includes('dream');
+};
+// What an answer leaned on, where that was something it had been told. What
+// has joined a relation since is what that holds, unless the relation has been
+// told something newer than the answer.
+function leanedOn(data, a) {
+    const byId = new Map((data.memories || []).filter(m => m && m.id).map(m => [m.id, m]));
+    const r = sourceOf(a, byId, true), m = r && r.echoOf ? byId.get(r.echoOf) : r;
+    return m && goesBy(data, m) && !(m.factAt > Date.parse(a.created)) ? m : null;
+}
+async function toldWasWrong(data, { answer = null, wrong = false, inMind = null, by = '', line = '' } = {}) {
+    const t = answer ? (wrong ? leanedOn(data, answer) : null) : goesBy(data, inMind) && !sameLine(lineBy(restsOn(data, inMind)), by) ? inMind : null;
+    return t && await wasWrong(data, toldLineOf(data, t), line, TOLD_WRONG) ? t : null;
+}
+// When one line shows both wrong, the telling is written into the answer's
+// pair then, in the teller's words (`from`), so a teller's mistake isn't kept
+// as the ring's own. It is written down because its words are another
+// telling's once it joins a relation.
+function undone(data, t, entry, at, answer = null) {
+    if (!t || !entry) return;
+    if (answer && answer.settledBy) answer.settledBy.from = { id: t.id, said: tellingOf(data, t) };
+    if (t.isIdentity) t.undone = { id: entry.id, at: at || new Date().toISOString() };
+    else t.settledBy = { id: entry.id, at: at || new Date().toISOString(), was: 0, wrong: true };
+    if (!answer && !entry.settles) entry.settles = t.id;
+}
+// An answer settled: what settled it, when, and how open it was, so "not
+// that one" can open it again (AN ANSWER STAYS OPEN).
+function settlePair(a, t, at, wrong = false) {
+    if (!a || !t) return;
+    a.settledBy = { id: t.id, at: at || new Date().toISOString(), was: Number.isFinite(a.unsettled) ? a.unsettled : 0, ...(wrong ? { wrong: true } : {}) };
+    delete a.unsettled;
+    t.settles = a.id;
+}
+// The other of a pair: the answer a line settled, or the line that settled it.
+const partnerOf = (data, m) => settledAnswerOf(data, m) || settlerOf(data, m);
+
 // The lead each subject was fired on comes first in it (WHAT A SUBJECT IS
 // FIRED ON).
 const firedMemories = (fired, data) => {
@@ -1808,6 +2187,18 @@ const SENSORY_VARIANTS = [
 // operator saying the page's words. What the other ring said is a memory of
 // its own, and moves (WHAT ANOTHER RING SAID). Each stays a memory, marked so
 // it isn't asked again.
+//   An answer that is still open waits, and moves once it has closed (AN ANSWER
+// STAYS OPEN). A dream is a use, so a guess he had dreamed of three times became
+// part of him with nobody having borne it out, and no line could close it after
+// that. In simulated lives where he was asked one thing every other day,
+// told nothing else, and put right a week later, the line found his answer open
+// 35 times of 81, and 81 of 81 with this (5.6, Dec 24, from three misses MR
+// Claude's run of the kit had with a night between everything said).
+// A seeing is of its moment: what the senses sent up, what the eye
+// measured, and the turn a seeing fired. It is held as when it was seen, and
+// never stands for the present (WHAT HE WAS TOLD STANDS THE GATE DOWN, in
+// buildSystemPrompt).
+const ofItsMoment = m => !!m && (spokenBySenses(m) || m.kind === 'perception' || m.kind === 'measurement' || (m.tags || []).includes('sensory'));
 function staysBecause(m) {
     if ((m.tags || []).includes('suspect')) return 'its call failed';
     if (m.corrected) return 'the operator said it recalled the wrong memory';
@@ -1894,10 +2285,17 @@ function grainOf(data, m) {
     const flat = t => String(t ?? '').replace(/\s+/g, ' ').trim();
     const e = settledOf(m) && data ? wordsEchoOf(data, m) : null;
     const w = e || m;
-    const text = isAnswer(w) && w.why && w.what ? `I asked ${w.who}: "${flat(w.why)}". ${w.who} answered: "${flat(w.what)}"`
+    // An answer and the line that settled it move up as the pair's sentence,
+    // from either side: until working-26 what moved up was the question, and
+    // his answer was lost (5.6's kit, trial 5; ONE SENTENCE FOR THE PAIR).
+    const both = pairOf(data, m), pair = both ? pairSentenceOf(data, both.a, both.t) : '';
+    const text = pair ? fitPair(flat(pair), GRAIN_CAP * 2) : isAnswer(w) && w.why && w.what ? `I asked ${w.who}: "${flat(w.why)}". ${w.who} answered: "${flat(w.what)}"`
         : isExchange(w) && w.why && !spokenBySystem(w) ? `${askerOf(w)}: "${flat(w.why)}"`
         : flat(settledOf(m) || whatHappened(w) || w.narrative || w.what);
-    return text.length <= GRAIN_CAP ? text : (makeGist(text, GRAIN_CAP) || `${text.slice(0, GRAIN_CAP - 1)}\u2026`);
+    // A pair is two memories, and has the room of two: with an answer as long as
+    // Holmes gives, one memory's room cut the question off the front (Dec 22).
+    const cap = pair ? GRAIN_CAP * 2 : GRAIN_CAP;
+    return text.length <= cap ? text : (makeGist(text, cap) || `${text.slice(0, cap - 1)}\u2026`);
 }
 // The shape, as the knower writes it: its S line, or its one line.
 const shapeIn = raw => {
@@ -2045,6 +2443,14 @@ async function crossLines(data, m, asleep) {
     const fault = shapeOnlyFault(S, names);
     return fault ? { ok: false, fault } : { ok: true, G, S };
 }
+// --- THE NEWEST TELLING STANDS (Dec 23) ---
+// When what a memory holds was told: for a pair, when the line that settled it
+// came. A relation takes its fact from the newest telling, not from the last
+// to cross: told the letter was under the clock and then that it was in the
+// drawer, and the first crossing after the second, a ring kept the clock for
+// good, on its list and as its fact, on 4.0.0 as well (5.6, Dec 23). An older
+// one still counts as one more time, and stays as an echo.
+const toldAt = (data, m) => { const t = settledAnswerOf(data, m) ? m : settlerOf(data, m) || m; return Date.parse(t.created) || 0; };
 // The instance a relation is said again from: its words as said.
 // A relation said again by the knower (MALLEABLE AND INERT): from the lines it
 // holds and the instance that came now. Awake it waits for sleep. Lines that
@@ -2054,7 +2460,11 @@ async function sayAgain(data, held, now, canAsk, asleep) {
     const names = namesOf(data), c = crossingOf(held.newest);
     const name = (data.identity && data.identity.name) || 'this entity';
     const holds = held.grain && held.shape ? `What you hold:\nG: ${held.grain}\nS: ${held.shape}\n\n` : '';
-    const G = grainOf(data, held.newest);
+    // A question that joins brings nothing told: the lesson is said again, and
+    // what was told stays the fact (WHAT WAS TOLD STANDS FOR WHAT IS KNOWN).
+    // One the Forge laid together has no fact yet, and its own words are it.
+    const keeps = holdsTold(held, data) && asksOf(held.newest, data) && !held.newest.settledBy;
+    const G = keeps ? held.grain || grainOf(data, held) : grainOf(data, held.newest);
     const raw = await llm.complete(shapePrompt(name, AGAIN_OPENING, G, exampleOf(data, names)),
         `${holds}What happened now:\n${c.text}`, linesCall(asleep));
     const call = llm.lastCall;
@@ -2073,10 +2483,31 @@ async function sayAgain(data, held, now, canAsk, asleep) {
     held.shape = S;
     // Its words as said, its reading and its name come with the instance.
     const n = held.newest;
-    held.what = n.what;
-    held.why = n.why;
-    if (n.context) held.context = n.context;
-    if (n.name) held.name = n.name;
+    if (!keeps) {
+        held.what = n.what;
+        held.why = n.why;
+        // What it last came back to, or nothing yet: said beside the news, what
+        // the old words had come back to read as if it had come after them.
+        if (n.context) held.context = n.context; else delete held.context;
+        if (n.name) held.name = n.name;
+        // And its account, or none: a relation kept the account of its first
+        // instance, so told that a thing had moved, its fact was the new place
+        // and what came to mind was the old one (5.6's kit, trial 10; 4.0.0 too).
+        if (n.settled) held.settled = Object.assign({}, n.settled); else delete held.settled;
+        if (n.short) held.short = n.short; else delete held.short;
+        if (n.settles || n.settledBy) held.holdsPair = true; else delete held.holdsPair;
+        if (n.toldAt) held.factAt = n.toldAt;
+        // What put its first instance right goes with that instance's words
+        // (A FACT THAT HAS MOVED ON, in memory.js).
+        if (n.id) held.factFrom = n.id;
+        if (held.settledBy && held.settledBy.id !== n.id) delete held.settledBy;
+        // Its fact holds what undid it now, or something newer, and how the
+        // thing was before is no longer how it is.
+        if (held.undone && (n.id === held.undone.id || (n.toldAt && n.toldAt > Date.parse(held.undone.at)))) {
+            if (held.now && n.id === held.undone.id) delete held.now;
+            delete held.undone;
+        }
+    }
     held.narrative = linesText(held);
     held.resaid = now;
     held.since = 0;
@@ -2405,6 +2836,129 @@ async function keptLines(data, source, raw, also, asleep) {
     const fault = await keptGate(data, source, got, asleep);
     return fault ? { fault, left } : { got, left };
 }
+// --- THE PAIR'S TONE (Dec 22, working-26) ---
+// The knower writes how a moment feels when it reads what was just said,
+// and that reading is never shown what the ring said back, by design (How
+// it works, "Reading"), so it can't feel being put right (5.6, Dec 22).
+// Asleep, an answer and the line that settled it are read together, and the
+// knower writes how it feels, a word or two, which the pair keeps and says
+// when it comes back (ONE SENTENCE FOR THE PAIR, in memory.js). It is said,
+// and it moves no weight: the line that arrived gave the pair its use, and a
+// tone the ring writes of itself would be one line weighing itself. A call
+// that fails, or writes no word, is asked again at the next sleep, three
+// times at most. Paul, Dec 14: feeling is input, "described in language at
+// the knower".
+const PAIR_TONE_ASK = 'How does it feel to you, in a word or two? Write only the word or words.';
+async function pairTone(data, a, asleep) {
+    const t = settlerOf(data, a);
+    if (!t) { a.settledBy.tries = 3; return; }
+    const raw = await llm.complete(MEMORY_OF(nameOfRing(data)), `${pairSentenceOf(data, a, t)}\n\n${PAIR_TONE_ASK}`,
+        Object.assign(asleep ? { isDream: true } : {}, { maxTokens: 8, temperature: 0.3, repeat_penalty: 1.0, kind: 'gather' }));
+    const call = llm.lastCall;
+    const felt = call && call.ok && !call.empty ? String(raw || '').split(/\r?\n/)[0].replace(/^["'\u201c\s]+|["'\u201d.!\s]+$/g, '').split(/\s+/).slice(0, 3).join(' ') : '';
+    if (!felt || /^(yes|no|none|\.\.\.)$/i.test(felt)) { a.settledBy.tries = (a.settledBy.tries || 0) + 1; return; }
+    a.settledBy.felt = felt;
+    console.log(`\u{1f4ad} THE PAIR'S TONE: ${felt}: ${String(a.what || '').replace(/\s+/g, ' ').trim().slice(0, 70)}`);
+}
+// --- WHAT THEY SHARE (Dec 24) ---
+// What crosses a ceiling moves up a scale, once, compressed (THE IDENTITY
+// SCALE). Identity had no ceiling, so nothing moved up from it: a ring put
+// right eight times kept eight stories, and nothing laid them side by side
+// (5.6, Dec 23). What crosses here is not a story but the wire between two
+// (THE WIRE REACHES WHO IT IS, in memory.js), and what moves up is what the
+// two share: one line, the knower's, checked as a shape is. That is a pattern.
+//   WHAT FIRES THEM TOGETHER. Two that come to mind in one turn, as with any
+// two memories. And two that felt the same: recall goes by what a thing is
+// about, and a letter is not about a cat. When a pair's tone is written, the
+// parts of the ring whose own pair was given the same word fire with each
+// other. A tone still moves no weight (THE PAIR'S TONE): the use is from the
+// line that arrived and settled the answer, once, and the word only says which
+// parts it reaches.
+//   ITS WEIGHT IS THE WIRE'S, the heaviest between any two it rests on: it
+// gains when they fire together, and ticks on identity's clock. A part leaves
+// when its last wire to the others has gone under the floor, and a pattern of
+// one leaves too. The stories stay. So identity is never forgotten, and what
+// it adds up to can still change.
+//   ONE PART, ONE PATTERN, as a memory moves up into one relation. A part
+// joins when its wires to more than half of a pattern have crossed, or to more
+// than half of as many as a part can keep, and it goes where most of them go.
+// Before this, sixty stories with one feeling made 45 patterns in a night, all
+// of them the same one (5.6, Dec 24).
+//   The line is said again when as many have joined as it was said from. One
+// that fails its checks is asked for again at the next sleep, three times at
+// most, and then not until another part has joined.
+const SHARE_MOST = 4;      // the stories a line is said from, the heaviest
+const sharePrompt = name =>
+    `You are the sleeping mind of ${name}. These are part of who you are, and they keep coming up together.\n` +
+    `Write the S line: one short line in your own voice, under ${SHAPE_WORDS} words, starting with "I": what you do in all of them. No numbers, no names, not even a name you were told.\n` +
+    `Write only the S line.`;
+// The line that comes back, and what is wrong with it: a shape's own checks, and that it says something the ring does.
+const shareLine = (raw, names) => { const S = shapeIn(raw); return { S, fault: shapeOnlyFault(S, names) || (/^I\b/.test(S) ? null : 'it says nothing the ring does') }; };
+const partsOf = data => ((data && data.memories) || []).filter(m => m && m.id && m.isIdentity && m.moved && !m.echoOf);
+const wiredAt = (a, b) => Math.max((a.wires && a.wires[b.id]) || 0, (b.wires && b.wires[a.id]) || 0);
+// The word a pair was given asleep, or the pair a part of the ring was last told from.
+const feltAs = m => String((m && (m.felt || (m.settledBy && m.settledBy.felt))) || '').toLowerCase().replace(/[^a-z' -]+/g, '').trim();
+const patternsOn = () => config.scales.identity.wires > 0 && config.scales.identity.ceiling > 0;
+// What has crossed, what has joined it, and what has gone: from the wires, with no call.
+function patternsIn(data, now) {
+    const { ceiling, wires } = config.scales.identity, parts = partsOf(data), by = new Map(parts.map(m => [m.id, m]));
+    const held = (Array.isArray(data.patterns) ? data.patterns : []).filter(x => x && Array.isArray(x.of));
+    const wired = (m, x) => x.of.map(id => by.get(id)).filter(y => y && y !== m).map(y => wiredAt(m, y));
+    const crossed = (m, x) => wired(m, x).filter(w => w >= ceiling).length;
+    const homeOf = m => held.find(x => x.of.includes(m.id));
+    const settle = () => {
+        for (let more = true; more;) {
+            more = false;
+            for (const m of parts) {
+                const home = homeOf(m), here = home ? crossed(m, home) : 0;
+                const to = held.map(x => ({ x, n: x === home ? 0 : crossed(m, x) })).filter(({ x, n }) => n > here && n * 2 > Math.min(x.of.length, wires)).sort((x, y) => y.n - x.n)[0];
+                if (!to) continue;
+                if (home) home.of = home.of.filter(id => id !== m.id);
+                to.x.of.push(m.id);
+                delete to.x.tries;
+                more = true;
+            }
+        }
+    };
+    for (const x of held) x.of = x.of.filter(id => by.has(id) && wired(by.get(id), x).some(w => w > 0));
+    settle();
+    const over = parts.flatMap(a => Object.entries(a.wires || {}).filter(([id, w]) => w >= ceiling && by.has(id)).map(([id, w]) => ({ a, b: by.get(id), w }))).sort((x, y) => y.w - x.w);
+    for (const { a, b } of over) {
+        if (homeOf(a) || homeOf(b)) continue;
+        held.push({ id: `${a.id}.${b.id}`, of: [a.id, b.id], moved: now });
+        settle();
+    }
+    for (const x of held) x.weight = Math.max(0, ...x.of.flatMap(id => wired(by.get(id), x)));
+    return held.filter(x => x.of.length > 1 || (console.log(`\u{1f9ec} PATTERN: fewer than two parts hold it together now, and it leaves; its stories stay: ${x.shape || 'not said yet'}`), false));
+}
+async function whatTheyShare(data, now, canAsk, asleep) {
+    if (!patternsOn()) return;
+    const held = patternsIn(data, now), names = namesOf(data), by = new Map(partsOf(data).map(m => [m.id, m]));
+    if (canAsk) for (const x of held.filter(x => (!x.shape || x.of.length >= 2 * x.from) && (x.tries || 0) < 3)) {
+        const from = x.of.map(id => by.get(id)).filter(m => m && m.grain).sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, SHARE_MOST);
+        const raw = await llm.complete(sharePrompt((data.identity && data.identity.name) || 'this entity'),
+            from.map((m, i) => `${i + 1}. ${fitPair(String(m.grain).replace(/\s+/g, ' ').trim(), PAIR_LINE)}`).join('\n'), linesCall(asleep));
+        const call = llm.lastCall, { S, fault } = call && call.ok && call.complete && !call.empty ? shareLine(raw, names) : { S: '', fault: 'the call failed' };
+        if (fault) x.tries = (x.tries || 0) + 1; else delete x.tries;
+        console.log(`\u{1f9ec} PATTERN: ${x.of.length} parts of it fire together, ${(Math.round(x.weight * 100) / 100)} strong: ${fault ? `${fault}, and it waits for ${x.tries < 3 ? 'the next sleep' : 'another to join'}: ${String(S).slice(0, 110)}` : S}`);
+        if (fault) continue;
+        if (x.shape) x.lines = [...(Array.isArray(x.lines) ? x.lines : []), { shape: x.shape, at: x.said }];
+        Object.assign(x, { shape: S, said: now, from: x.of.length });
+    }
+    if (held.length) data.patterns = held; else delete data.patterns;
+}
+// What the ring knows of itself, as SELF says it, the heaviest first, in the room the face has.
+const KNOWS = 'What I know of myself: ';
+function knownOf(data, room = config.scales.identity.face) {
+    const lines = [];
+    if (patternsOn()) for (const x of [...((data && data.patterns) || [])].filter(x => x && x.shape).sort((a, b) => (b.weight || 0) - (a.weight || 0))) {
+        const line = `${KNOWS}${x.shape}`;
+        if (line.length + 1 > room) continue;
+        lines.push(line);
+        room -= line.length + 1;
+    }
+    return { lines, room };
+}
 async function settleOne(data, m, now, asleep) {
     const name = (data.identity && data.identity.name) || 'this entity';
     const text = settleText(data, m);
@@ -2492,6 +3046,18 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
     // What came back today settles first, so what moves up moves as the knower
     // keeps it (WHAT CAME BACK SETTLES).
     if (canAsk) for (const m of (data.memories || []).filter(x => x && x.settle && !x.isIdentity && !x.echoOf && !(x.tags || []).includes('dream'))) await settleOne(data, m, now, asleep);
+    // How a pair felt, now that the knower can see both (THE PAIR'S TONE).
+    const feltNow = [];
+    if (canAsk) for (const a of (data.memories || []).filter(x => x && x.settledBy && !x.settledBy.felt && (x.settledBy.tries || 0) < 3 && !x.echoOf && (p => !p || p.a === x)(pairOf(data, x)))) { await pairTone(data, a, asleep); if (a.settledBy.felt) feltNow.push(feltAs(a)); }
+    // What became part of the ring, and was shown wrong, is said again with what
+    // showed it (WHAT IT WAS TOLD CAN BE WRONG TOO): a look stays a memory and
+    // fades, and the fact alone would then be believed again.
+    if (canAsk) for (const held of (data.memories || []).filter(x => x && x.isIdentity && x.moved && x.undone)) {
+        const by = (data.memories || []).find(x => x && x.id === held.undone.id);
+        if (!by) continue;
+        held.newest = Object.assign(newestOf(by), by.result !== undefined ? { result: by.result } : {}, { settles: held.id, toldAt: toldAt(data, by) });
+        await sayAgain(data, held, now, canAsk, asleep);
+    }
     const moved = [];
     const said = (text, n = 110) => { const t = String(text ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}\u2026` : t; };
     const later = asleep ? 'and it waits for the next dream' : 'and it waits to be asked again';
@@ -2500,12 +3066,13 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
     const tick = landing => {
         for (const r of data.memories || []) {
             if (r && r.isIdentity && r.moved && r !== landing) r.weight = weigh(Number.isFinite(r.weight) ? r.weight : p.start, 1, 0, p).w;
+            if (r && r.isIdentity && r.wires) tickLinks(r, 'wires');
         }
     };
     const strong = w => Math.round(w * 100) / 100;
     // In the order they crossed, the earlier of two at once first.
     const stamped = (data.memories || []).map((m, i) => ({ m, i }))
-        .filter(o => o.m && o.m.forIdentity && !o.m.isIdentity && !o.m.stays)
+        .filter(o => o.m && o.m.forIdentity && !o.m.isIdentity && !o.m.stays && !Number.isFinite(o.m.unsettled))      // an open answer waits (WHAT DOESN'T MOVE)
         .sort((a, b) => String(a.m.forIdentity).localeCompare(String(b.m.forIdentity)) || a.i - b.i)
         .map(o => o.m);
     for (const m of stamped) {
@@ -2517,7 +3084,13 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
             continue;
         }
         const key = relationOf(m);
-        const held = heldAs(data, key);
+        // The two halves of a pair belong to one relation, whatever each was
+        // filed under: what the eye saw keeps a subject of its own.
+        const other = partnerOf(data, m);
+        const home = !other ? null : other.isIdentity && other.moved ? other : (data.memories || []).find(x => x && x.isIdentity && x.moved && x.id === other.echoOf);
+        const held = home || heldAs(data, key);
+        // How its pair felt goes up with it (WHAT THEY SHARE).
+        const pair = config.scales.identity.wires > 0 ? pairOf(data, m) : null, felt = pair ? feltAs(pair.a) : '';
         if (!held) {
             if (!canAsk) {
                 // Awake, it waits for sleep, and the log says so once.
@@ -2540,14 +3113,32 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
         if (held) {
             // One more data point for a relation identity already holds: the
             // clock ticks every other relation, and this one gains.
-            tick(held);
-            held.weight = weigh(Number.isFinite(held.weight) ? held.weight : p.start, 0, 1, p).w;
-            held.since = (held.since || 0) + 1;
-            held.newest = newestOf(m);
-            const again = held.since >= held.weight - held.since;
+            // --- THE OTHER HALF IS NOT A SECOND TIME (Dec 22) ---
+            // A line that settled an answer is filed under the answer's subject,
+            // so the two share a relation, and the second to cross always lands
+            // here. It happened once: the relation gains nothing by it, and is
+            // said again only when its fact doesn't hold the pair yet. As first
+            // built the pair counted twice, and the fact was said again from the
+            // second half alone, so his answer was lost (5.6's kit, trial 8).
+            const half = !!home;
+            // An older telling is not news of the thing (THE NEWEST TELLING STANDS):
+            // older than its fact, or than news that has joined and waits to be
+            // said. Nor does a question take the place of news that waits.
+            const tells = !!other || holdsTold(m, data);
+            const waits = held.newest && held.newest.toldAt > (held.factAt || 0) ? held.newest.toldAt : 0;
+            const news = !(tells && toldAt(data, m) < Math.max(held.factAt || 0, waits)) && (!half || grainOf(data, m) !== held.grain);
+            if (!half) {
+                tick(held);
+                held.weight = weigh(Number.isFinite(held.weight) ? held.weight : p.start, 0, 1, p).w;
+                held.since = (held.since || 0) + 1;
+            }
+            if (news && (tells || !waits)) held.newest = Object.assign(newestOf(m), tells ? { toldAt: toldAt(data, m) } : {});
+            if (tells) held.toldIn = true;
+            const again = (news && half) || ((news || !!waits) && held.since >= held.weight - held.since);
             const resaid = again ? await sayAgain(data, held, now, canAsk, asleep) : false;
             // A relation with no name takes the first one an instance brings.
             if (!held.name && m.name) held.name = m.name;
+            if (felt) held.felt = felt;
             // --- WHAT CAME WITH IT (Dec 11) ---
             // How a thing is now, as the memory that joins says it, goes to the
             // relation with when it was said and by whom, when it is the newer:
@@ -2565,7 +3156,7 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
             delete m.forIdentity;
             m.echoOf = held.id;
             m.echo = { at: now, joined: true };
-            console.log(`\u{1f9ec} IDENTITY: recognized, now ${strong(held.weight)} strong${resaid ? ', and said again' : again ? ', to be said again in sleep' : ''}: ${said(held.narrative)}`);
+            console.log(`\u{1f9ec} IDENTITY: ${half ? 'the other half of a pair it holds' : `recognized, now ${strong(held.weight)} strong`}${resaid ? ', and said again' : again ? ', to be said again in sleep' : ''}: ${said(held.narrative)}`);
         } else {
             tick(m);
             // The memory as it was stays beside who it became, an echo on
@@ -2577,6 +3168,9 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
             // memory's own, or one its fields gave it, never its lines'.
             if (!(m.things && m.things.what)) m.things = thingsOf(m);
             m.narrative = linesText(m);
+            if (other || holdsTold(m, data)) { m.toldIn = true; m.factAt = toldAt(data, m); }
+            if (other) m.holdsPair = true;
+            if (felt) m.felt = felt;
             m.isIdentity = true;
             m.moved = now;
             m.relation = key;
@@ -2589,6 +3183,9 @@ async function integrate(data, now = new Date().toISOString(), { asleep = false 
     // What came since a join awake weighs as much as what came before: said
     // again now that the knower can be asked (MALLEABLE AND INERT).
     if (canAsk) for (const r of (data.memories || []).filter(x => x && x.isIdentity && x.moved && x.due)) await sayAgain(data, r, now, canAsk, asleep);
+    // What felt the same tonight fires together, and what crossed moves up (WHAT THEY SHARE).
+    for (const w of feltNow) wireTogether(data, partsOf(data).filter(m => feltAs(m) === w));
+    await whatTheyShare(data, now, canAsk, asleep);
     return moved;
 }
 
@@ -3135,6 +3732,10 @@ const deliveryPrompt = (now = new Date()) =>
     `[FOVEAL SCAN COMPLETE | ${now.toLocaleTimeString()}] The sensory feed is updated with what your eyes measured. ` +
     `Do NOT issue another FOCUS command. Base your next analytical statement strictly on this newly acquired data.`;
 
+// What an exchange went and got: what its own eyes found for it, or what
+// another ring answered it.
+const broughtTo = (data, e) => (data.memories || []).filter(x => x && !x.echoOf && x.answers === e.id);
+
 class Mind {
     // A turn is out from here until it is back, and the thalamus is told so.
     // An eye that posts meanwhile hears it, and stays close until the turn is
@@ -3505,6 +4106,18 @@ class Mind {
             recalled = mems[0] || null;
             named = mems.slice(1);
         }
+        // Then what he said, to a telling: the operator's, or the eye's
+        // (AN ANSWER STAYS OPEN). One that settles an answer brings it to
+        // mind: filed nowhere, the telling is filed with it.
+        let settling = null, misled = null;
+        if (!fromSystem && !openEx && !fromPeer && (fromSense || !askedOf(userMessage))) {
+            settling = await whichSaid(data, said, { skip: new Set(skip ? [skip] : []) });
+            const filedWith = settling || unsureNow ? null : recalled;
+            if (settling) settling.wrong = await answerWasWrong(data, settling.m, said);
+            misled = await toldWasWrong(data, { answer: settling && settling.m, wrong: !!(settling && settling.wrong), inMind: filedWith, by: fromSense ? 'eyes' : `told ${(data.speaker && data.speaker.name) || ''}`.trim(), line: said });
+            if (settling && (!recalled || unsureNow)) { recalled = settling.m; unsureNow = false; }
+            else if (settling && settling.m !== recalled && !named.includes(settling.m)) named = [settling.m, ...named];
+        }
         // --- WHAT FIRED IS WHAT WAS RECALLED (Dec 12) ---
         // A question that found something is filed with it: under the subject
         // of the memory that crossed, as a turn that reached a memory through
@@ -3590,7 +4203,8 @@ class Mind {
         const withIt = (anchor = recalled) => {
         alsoNamed = anchor ? named.filter(m => m && m !== anchor) : [];
         wiredWith = alsoNamed.slice(0, Math.max(0, heads - (anchor && anchor === recalled ? 1 : 0)));
-        also = alsoNamed.map(memoryLine);
+        // The other half of the pair is in the block above it already.
+        also = alsoNamed.filter(m => m !== partnerOf(data, anchor)).map(memoryLine);
         if (also.length) console.log(`\u{1f5c2} NAMED WITH IT: ${also.length}: ${also.slice(0, 6).map(l => (l.length > 60 ? `${l.slice(0, 59)}\u2026` : l)).join(' \u00b7 ')}${also.length > 6 ? ' \u00b7 \u2026' : ''}`);
         // --- WHAT COMES WITH IT (-au) ---
         // Recall is completion: what has come up with a memory in moments
@@ -3689,6 +4303,25 @@ class Mind {
         if (fromPeer && openEx) {
             carried = openEx.recalledId ? (data.memories || []).find(m => m && m.id === openEx.recalledId) || null : null;
             subject = thingsOf(carried || openEx).what;
+        }
+        // --- HIS OWN LOOK IS A LINE TOO (Dec 22) ---
+        // What the ring went to look for is read against what it said, as what
+        // the eye notices by itself is, and what another ring answered. Paul:
+        // "i am but one form of correcting sensory input." One that settles an
+        // answer brings it to mind, so the reply has what it said beside what
+        // it found (5.6's kit, trial 9).
+        if (fromSystem && delivered && delivered.kind === 'measurement') {
+            const a = await this.settleBy(data, delivered);
+            if (a && !carried) carried = a;
+            else if (a && a !== carried && !named.includes(a)) named = [a, ...named];
+        }
+        // And against what it was told: what it had in mind when it went to look,
+        // or to ask (WHAT IT WAS TOLD CAN BE WRONG TOO).
+        if (fromSystem && delivered && (delivered.kind === 'measurement' || isAnswer(delivered))) {
+            // Delivered again, what it undid has been read already.
+            const first = settledAnswerOf(data, delivered), a = first && asksOf(first, data) ? first : null;
+            if (a || !first) misled = await toldWasWrong(data, { answer: a, wrong: !!(a && a.settledBy && a.settledBy.wrong), inMind: a ? null : carried, by: lineBy(delivered), line: this.lineFor(delivered) });
+            if (misled) undone(data, misled, delivered, delivered.created, a);
         }
         // Who the reply goes to: the one speaking, on the operator's turn and
         // on a delivery for them; not on the senses' own delivery (WHEN, AND
@@ -3799,7 +4432,9 @@ class Mind {
         // What this turn itself says is so now (checked as it will be kept,
         // below): the reply reads it in what was just said, and the opening
         // gives no older state of the same thing beside it.
-        const turnNow = nowLine && !fromSense && !fromPeer && !fromSystem ? nowFrom(nowLine, userMessage) : null;
+        // A telling that settles an answer may name its thing as the question
+        // that answer was to did (THE QUESTION NAMES ITS THING, in memory.js).
+        const turnNow = nowLine && !fromSense && !fromPeer && !fromSystem ? nowFrom(nowLine, userMessage, settling && settling.m ? wordsSaidOf(data, settling.m).asked : '') : null;
         // The turn's own thing, by the subject it is filed with (WHAT IS TRUE NOW
         // FOLLOWS THE SUBJECT, in memory.js).
         const nowSkip = turnNow && turnNow.thing ? [subjectKey(subject || turnNow.thing)] : [];
@@ -3813,7 +4448,12 @@ class Mind {
         // What else came to mind goes with what crossed, or with what a look
         // read whole on its delivery (ONE LOOK, BOTH TRIES).
         const anchored = !!(recalled || (lookRead && lookRead.at));
-        const promptOpts = { speaking, looked, nowCame, nowSkip, nothingCame, pagesLeft, lookedThrough, afterLook: !!(fromPeer && percept.looked), near: recalled ? null : near, nearHow, also: anchored ? also : [], alsoLinked: anchored ? alsoLinked : [], found: recalled ? lookedLine : '', offered, stepsLeft,
+        // What it had said, when what just came shows it was wrong (WHERE THE
+        // TWO DISAGREE).
+        const wrongNow = settling && settling.wrong ? settling.m : fromSystem && delivered && (a => (a && a.settledBy && a.settledBy.wrong && a.settledBy.id === delivered.id && asksOf(a, data) ? a : null))(settledAnswerOf(data, delivered));
+        const cameNow = fromSense ? 'What your eyes just saw' : !fromSystem ? 'What you were just told' : delivered && isAnswer(delivered) ? `What ${answererOf(delivered)} answered` : 'What your eyes just found';
+        const unlike = wrongNow || misled ? `${[misled ? toldLineOf(data, misled) : '', wrongNow ? ended(answerLineOf(data, wrongNow)) : ''].filter(Boolean).join(' ')} ${cameNow} doesn't fit ${wrongNow && misled ? 'either' : 'that'}.` : '';
+        const promptOpts = { unlike, speaking, looked, nowCame, nowSkip, nothingCame, pagesLeft, lookedThrough, afterLook: !!(fromPeer && percept.looked), near: recalled ? null : near, nearHow, also: anchored ? also : [], cameWith: anchored ? alsoNamed : [], alsoLinked: anchored ? alsoLinked : [], found: recalled ? lookedLine : '', offered, stepsLeft,
             ...(lookRead ? { lookedIn: lookRead, visited: Array.isArray(lookAct.visited) && lookAct.visited.length ? lookAct.visited : [lookAct.lookAt] } : {}),
             // What the node read for another ring before its closer look is not offered again (-az).
             ...(!lookRead && fromPeer && openEx && looksSoFar && Array.isArray(openEx.visited) && openEx.visited.length ? { visited: openEx.visited } : {}),
@@ -3883,7 +4523,7 @@ class Mind {
             const cmd = String(response ?? '').match(LOOK_CMD);
             if (!cmd) break;
             const n = lookNumberOf(cmd);
-            const at = !shown ? null : n ? offered.links[n - 1] || null : (!peerLooks && offersRead(shown) ? shown : null);
+            const at = !shown ? null : n ? offered.links[n - 1] || null : (!peerLooks && offersRead(shown, data) ? shown : null);
             // One look, both tries (ONE LOOK, BOTH TRIES): it reads what it can
             // read whole, and with [LOOK] it fires what has not fired too.
             const further = !n && unfired().length > 0 && !peerDry;
@@ -3929,7 +4569,7 @@ class Mind {
         if (!fromPeer && stepsLeft > 0) {
             const cmd = String(response ?? '').match(LOOK_CMD);
             const n = lookNumberOf(cmd);
-            const at = !cmd || !shown ? null : n ? offered.links[n - 1] || null : (!lookRead && offersRead(shown) ? shown : null);
+            const at = !cmd || !shown ? null : n ? offered.links[n - 1] || null : (!lookRead && offersRead(shown, data) ? shown : null);
             // [LOOK] looks further while more is held than has fired (THE LOOK,
             // ANY NUMBER OF TIMES), and reads what crossed whole beside it when
             // that came back cut (ONE LOOK, BOTH TRIES).
@@ -4316,6 +4956,10 @@ class Mind {
             // KNOWN, in memory.js): from the words, as the firing's own
             // question is chosen. Another ring's line asks.
             ...(!fromSystem && !fromSense ? { question: !!(fromPeer || askedOf(userMessage)) } : {}),
+            // What it answers stays open until another line settles it (AN
+            // ANSWER STAYS OPEN): an answer to a question, the operator's or
+            // another ring's, when the reply is no act.
+            ...(!fromSystem && !fromSense && !act && !lookCmd && (fromPeer || askedOf(userMessage)) && String(response || '').trim() ? { unsettled: 1 } : {}),
             // The memory this reply was built on, so the operator can say "not that one".
             ...(recalled && !fromSystem ? { recalledId: recalled.id } : lookCmd && carried ? { recalledId: carried.id } : {}),
             // What was said, as the first activation read it (THE SIX KEPT),
@@ -4508,6 +5152,12 @@ class Mind {
             // its reply as it was; the world's verdict on the reply; the call
             // that made it.
             openEx.what = response;
+            // An answer reached by looking, or by asking, is an answer, and
+            // stays open as any is (AN ANSWER STAYS OPEN). As first built only
+            // one given at once did: asked cold, the floor's 8B tried to remember
+            // first, both times, and what it says after that could not be put
+            // right by anyone (5.6, Dec 22, from the Llama nights).
+            if (openEx.question === true && real && String(response || '').trim()) openEx.unsettled = 1;
             delete openEx.act; delete openEx.held; delete openEx.lookAt; delete openEx.pageFrom;
             for (const k of ['reading', 'grounding', 'origin']) { if (newMemory[k] !== undefined) openEx[k] = newMemory[k]; else delete openEx[k]; }
             openEx.narrative = exchangeNarrative(openEx, response);
@@ -4524,13 +5174,31 @@ class Mind {
             // The record's clock counts exchanges; what the eye measured, delivered, is graded.
             this.graded(data, { readingResult, groundingResult, eye: fromSystem && focusDelivered });
             await storage.saveIdentity(identityId, data);
+            // What the finished reply was built on, for the page's "not that
+            // one": what the exchange recalled, or else the answer that what
+            // it went and got has settled. The page had only what the question
+            // brought to mind, so after a look there could be nothing to press
+            // (5.6, Dec 23).
             return turnOut({
-                ...(side.source === 'operator' ? { exchange: openEx.id } : {}),
+                ...(side.source === 'operator' ? { exchange: openEx.id, recalled: was || broughtTo(data, openEx).map(x => settledAnswerOf(data, x)).find(Boolean) || null } : {}),
                 ...(fromPeer ? { hedge: hedgeOf(was, st.sure || '', data, openEx, near0) } : {})
             });
         }
         // A reply that takes an act opens an exchange, held at the turn's
         // scale until its delivery: nothing is written, used or ticked yet.
+        // The answer this telling settled is settled whatever the reply does. A
+        // reply that goes to look, or to ask, opens an exchange and returns
+        // from inside the branch below, and as first built that was before the
+        // answer was settled: told he was wrong, the one who went to look again
+        // was the one who was never put right (5.6's kit, trial 9).
+        const settleIt = () => {
+            if (!real) return;
+            if (settling && data.memories.includes(settling.m)) {
+                settlePair(settling.m, newMemory, newMemory.created, settling.wrong);
+                if (settling.m !== recalled) used(settling.m, data);
+            }
+            if (misled && !fromSystem && data.memories.includes(misled)) undone(data, misled, newMemory, newMemory.created, settling && settling.m);
+        };
         if (!openEx && !fromSystem && act && real) {
             if (subject) newMemory.things = { what: subject, who: whoOf(newMemory), where: placeOf(newMemory) };
             else if (refusedSeed) newMemory.things = thingsOf(newMemory);
@@ -4545,6 +5213,7 @@ class Mind {
             // The looks the node took for another ring before its closer look,
             // and what they read: its turn after the eye's goes on from them.
             if (fromPeer && peerRead.length) Object.assign(newMemory, { looks: peerLooks, visited: [shown.id, ...peerRead.map(r => r.at.id)] });
+            settleIt();
             openOf(data).push(newMemory);
             data.lastActive = new Date().toISOString();
             await storage.saveIdentity(identityId, data);
@@ -4567,8 +5236,12 @@ class Mind {
         // is held for (a ring from before -az, or one that closed as it stood)
         // is written as it was before: what it read, and what the turn that
         // looked had in mind, fired with it.
+        // The answer this telling settled, now the reply is made: closed, one
+        // episode with it, and its one use, given here when it isn't what
+        // crossed (AN ANSWER STAYS OPEN).
+        settleIt();
         await this.moveUp(data, newMemory, {
-            recalled: real ? recalled : null, episode: recalled ? episodeMembers(recalled) : [],
+            recalled: real ? recalled : null, episode: recalled ? [...episodeMembers(recalled), ...[partnerOf(data, recalled)].filter(x => x && !episodeMembers(recalled).includes(x))] : [],
             context: recallContext, looked: lookedLine || '', readContext,
             reads: (lookRead ? [lookRead] : peerRead).filter(r => r && r.at),
             alsoNamed: wiredWith, linked, with: lookTarget && lookRead && carried && carried !== lookTarget ? [carried] : [],
@@ -4831,6 +5504,32 @@ class Mind {
             const asked = String(e.why || e.asked || '').replace(/\s+/g, ' ').trim();
             m.notThat = Object.assign({ at: e.corrected, exchange: e.id }, asked ? { asked: asked.length > 160 ? headGist(asked, 160) : asked } : {});
         }
+        // --- NOT THAT ONE OPENS IT AGAIN (Dec 22, working-26) ---
+        // A telling that settled an answer, said by the operator not to be
+        // about it: the pair is broken, the answer's use comes off unless the
+        // gain above already took it, and the answer is open again as it was
+        // (AN ANSWER STAYS OPEN).
+        // The line may be one the exchange went and got: what its own eyes
+        // found, or what another ring answered (`answers`). As first built only
+        // the operator's own line was taken back: pressed under the reply to a
+        // look, the page said it was noted, and what the look had settled or
+        // undone stayed so (5.6, Dec 23).
+        for (const by of [e, ...broughtTo(data, e)]) {
+            const a = settledAnswerOf(data, by);
+            if (a && asksOf(a, data) && a.settledBy && a.settledBy.id === by.id) {      // an answer opens again; what it was told only stands again, below
+                if (a !== m && !a.isIdentity) {
+                    const p = config.scales.memory;
+                    a.weight = Math.max(0, (Number.isFinite(a.weight) ? a.weight : p.start) - p.gain);
+                    if (a.forIdentity && a.weight < p.ceiling) { delete a.forIdentity; delete a.waits; }
+                }
+                a.unsettled = a.settledBy.was > 0 ? a.settledBy.was : 1;
+                delete a.settledBy;
+                delete by.settles;
+                console.log(`\u21ba NOT THAT ONE: the answer it settled is open again: ${String(a.what || '').replace(/\s+/g, ' ').trim().slice(0, 90)}`);
+            }
+            // What it was told stands again too (WHAT IT WAS TOLD CAN BE WRONG TOO).
+            for (const x of data.memories || []) if (x && ((x.settledBy && x.settledBy.id === by.id && !asksOf(x, data)) || (x.undone && x.undone.id === by.id))) { if (x.undone) delete x.undone; else { delete x.settledBy; delete x.unsettled; } if (by.settles === x.id) delete by.settles; }
+        }
         const t = m ? String(m.narrative || whatHappened(m)).replace(/\s+/g, ' ').trim() : '';
         console.log(`\u21ba NOT THAT ONE: ${m ? `the operator says the reply was built on the wrong memory${e.recalledUsed === false ? ", which it didn't use" : ''}: ${t.length > 90 ? `${t.slice(0, 89)}\u2026` : t}` : 'the exchange recalled nothing'}`);
         for (const w of restored) {
@@ -4871,11 +5570,28 @@ class Mind {
     // long trial an echo crossed for 76 of 1,033 recalls, and with the use
     // lost each time, 12 fewer memories moved into identity than on -q.
     used(m, data = null) { return used(m, data); }
-    buildSystemPrompt(data, relevantMemory, userMessage = '', origin, feedNow, { speaking = origin === 'operator' || origin === 'system', looked = false, nowCame = null, nowSkip = [], nothingCame = false, pagesLeft = false, lookedThrough = false, near = null, nearHow = 'whole', also = [], alsoLinked = [], found = '', lookedIn = null, visited = null, stepsLeft = 1, offered = null, askedFor = '', askedAs = 'asked', afterLook = false, window = null } = {}) {
+    // Another ring's answer, once written, read against what the ring said
+    // (AN ANSWER STAYS OPEN): one that settles an answer is one episode with
+    // it, and the answer gets its one use. The knower wrote no tone for it;
+    // the pair's tone comes in sleep (THE PAIR'S TONE).
+    lineFor(entry) { return entry.kind === 'measurement' ? saidLine(saidOf(entry), undefined, { place: eyePlaceOf(entry), senses: [entry.sense || 'vision'] }) : saidLine(saidOf(entry), capFirst(answererOf(entry))); }
+    async settleBy(data, entry) {
+        if (!data || !entry || entry.settles || !(isAnswer(entry) || entry.kind === 'measurement')) return null;
+        const line = this.lineFor(entry);
+        const got = await whichSaid(data, line, { skip: new Set([entry.id, entry.answers].filter(Boolean)) });
+        if (!got) return null;
+        settlePair(got.m, entry, entry.created, await answerWasWrong(data, got.m, line));
+        used(got.m, data);
+        return got.m;
+    }
+    buildSystemPrompt(data, relevantMemory, userMessage = '', origin, feedNow, { speaking = origin === 'operator' || origin === 'system', looked = false, nowCame = null, nowSkip = [], nothingCame = false, pagesLeft = false, lookedThrough = false, near = null, nearHow = 'whole', unlike = '', also = [], cameWith = [], alsoLinked = [], found = '', lookedIn = null, visited = null, stepsLeft = 1, offered = null, askedFor = '', askedAs = 'asked', afterLook = false, window = null } = {}) {
         // 1. Gather The Narrative (Soft Identity)
         // The face: what the ring's author wrote, and of what moved up from
         // memory, the heaviest that fit, each by its shape where it has one.
-        const identityMems = faceOf(data.memories).map(faceLine);
+        // What it knows of itself comes after what its author wrote, and
+        // before what it took from any one story (WHAT THEY SHARE).
+        const known = knownOf(data), face = faceOf(data.memories, known.room), lived = face.findIndex(m => m.moved);
+        const identityMems = [...face.slice(0, lived < 0 ? face.length : lived).map(faceLine), ...known.lines, ...(lived < 0 ? [] : face.slice(lived).map(faceLine))];
         
         // Recent stream: 2 memories, each cut at its line's length, but for
         // what was said in the newest (THE NEWEST, AS IT WAS SAID).
@@ -4972,7 +5688,22 @@ class Mind {
         // its question: nobody here asked, so the gate is for an operator's
         // ask, and stays shut, and no tool is offered.
         const fromSense = origin === 'sense' || origin === 'peer';
-        const foveaMissing = needsFovea && !isSystemGenerated && !fromSense && anEyeIsOpen;
+        // --- WHAT HE WAS TOLD STANDS THE GATE DOWN (Dec 22, working-26) ---
+        // The gate orders a look unless something he was told came to mind,
+        // and then the reply has it, and the eye's offer stays beside the feed
+        // (THE EYE'S OFFER, BESIDE THE FEED, -az): he can still look. A seeing
+        // doesn't stand it down: a seeing is of its moment (staysBecause), and
+        // held and shown later as the present it is the perception cache that
+        // THE GATE HAS NO MEMORY took out. Nor does a dream. Until working-26
+        // the gate stood on the words alone: told the letter was under the
+        // clock and asked where it was now, Holmes was shown the memory and
+        // "YOU DO NOT HAVE THIS INFORMATION", and reported a blue mug (5.6's
+        // run, Dec 21). Stood down by anything that came to mind, the mug he
+        // once saw came back and he never looked again (5.6's kit, trial 1).
+        // `also` is the lines the reply is shown; `cameWith`, the memories they are.
+        const toldCame = [relevantMemory, ...(Array.isArray(cameWith) ? cameWith : [])].some(m => m && typeof m === 'object' && holdsTold(m, data) && !shownWrong(m, data)
+            && !ofItsMoment(m) && !(m.tags || []).includes('dream'));
+        const foveaMissing = needsFovea && !isSystemGenerated && !fromSense && anEyeIsOpen && !toldCame;
         const cannotLook = needsFovea && !isSystemGenerated && !fromSense && !anEyeIsOpen;
         
         // A fresh focus result takes the feed, in the branches below.
@@ -4988,6 +5719,8 @@ class Mind {
                    ? "the eyes' own words, and nobody asked -> not gating"
                    : cannotLook
                    ? 'question may need foveal detail, and no eye is open -> not gating'
+                   : toldCame
+                   ? 'question may need foveal detail, and what he was told came to mind -> not gating; the eye is offered'
                    : 'question needs foveal detail -> gating, fresh look'));
         }
         if (foveaMissing) {
@@ -5304,7 +6037,10 @@ class Mind {
         // takeTurn).
         if (relevantMemory) {
             // With its earlier voice while it sounds (THE EARLIER VOICE, in memory.js).
-            prompt += `\n[RECALLED CONTEXT]\n${recalledBlockFor(relevantMemory, { voice: voiceOf(data, relevantMemory) })}\n`;
+            // An answer and what settled it come back as one thing (ONE SENTENCE
+            // FOR THE PAIR, in memory.js).
+            const pair = pairCameOf(data, relevantMemory);
+            prompt += `\n[RECALLED CONTEXT]\n${recalledBlockFor(relevantMemory, { voice: pair ? '' : voiceOf(data, relevantMemory), pair })}\n`;
             // What the look found in it, read whole just now (THE LOOK CARRIES WHAT IT FOUND).
             if (found) prompt += `You read it whole just now, and found: ${found}\n`;
             // What the reply's look found, on the page's delivery of it (THE
@@ -5338,6 +6074,8 @@ class Mind {
         if (nothingCame && !relevantMemory && !lookedIn && !near) {
             prompt += `\n[NOTHING CAME TO MIND]\n${lookedThrough ? LOOKED_THROUGH : NOTHING_CAME}\n`;
         }
+        // The missed stair, before a word is said about it (WHERE THE TWO DISAGREE).
+        if (unlike) prompt += `\n[NOT WHAT YOU EXPECTED]\n${unlike}\n`;
         if (recentMems.length) prompt += `\n[RECENT STREAM]\n${recentMems.join('\n')}\n`;
         
         prompt += `\u255a\u2550\u2550 end RECORD\n`;
@@ -5474,7 +6212,7 @@ class Mind {
             const at = lookedIn ? lookedIn.at : relevantMemory;
             const seen = Array.isArray(visited) && visited.length ? visited : [relevantMemory.id, ...(lookedIn && lookedIn.at ? [lookedIn.at.id] : [])];
             // Read whole only as an exchange's first look: what it visited says it has looked.
-            const readWhole = !lookedIn && !(Array.isArray(visited) && visited.length) && offersRead(relevantMemory);
+            const readWhole = !lookedIn && !(Array.isArray(visited) && visited.length) && offersRead(relevantMemory, data);
             const offer = chainOffer(data, at, { more: readWhole, visited: seen, stepsLeft, room, head: lookedIn && lookedIn.followed ? POINTERS_THAT : POINTERS_HEAD });
             if (offered) offered.links = offer.links;
             // The offer to try again is the page's last line (THE OFFER GOES LAST).
@@ -5509,6 +6247,8 @@ module.exports.firedMemories = firedMemories; // what fired, as memories, in tur
 module.exports.dreamUsed = dreamUsed;         // what a dream used, called up to settle in the memory's own voice
 module.exports.wireTogether = wireTogether;   // what fired together in a moment, linked
 module.exports.faceOf = faceOf;               // what SELF shows of identity
+module.exports.sharePrompt = sharePrompt;     // how parts of identity that fire together are asked what they share
+module.exports.shareLine = shareLine;         // the line that comes back, and what is wrong with it
 module.exports.authoredOf = authoredOf;       // what SELF shows of what the author wrote beside the memories
 module.exports.thingsOf = thingsOf;           // what a memory is about, who it was with, and where: for the dream's own
 module.exports.HERE = HERE;                   // where an exchange happens: this node

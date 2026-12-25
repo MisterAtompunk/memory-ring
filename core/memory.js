@@ -79,6 +79,12 @@ function remember(data, entry) {
         const r = weigh(Number.isFinite(m.weight) ? m.weight : p.start, 1, 0, m.echoOf ? pe : p);
         m.weight = r.w;
         tickLinks(m);
+        // An answer still open ticks at the echo's rate, and never gains: under
+        // the floor, about 45 writes on, it closes (AN ANSWER STAYS OPEN).
+        if (Number.isFinite(m.unsettled)) {
+            const u = weigh(m.unsettled, 1, 0, pe);
+            if (u.below) delete m.unsettled; else m.unsettled = u.w;
+        }
         if (!r.below) kept.push(m);
     }
     entry.weight = p.start;
@@ -116,35 +122,52 @@ function remember(data, entry) {
 // version, and fires as its memory; identity is another scale. A link over
 // its ceiling, about three moments together, brings its partner with it when
 // one crosses (takeTurn, core/mind.js).
-function tickLinks(m) {
-    if (!m || !m.links || typeof m.links !== 'object') return;
+//
+// --- THE WIRE REACHES WHO IT IS (Dec 24) ---
+// Until now it stopped there: what had become part of the ring formed no new
+// link. In four simulated lives, 4 of the 120 pairs among the stories a ring
+// had become were linked, and those from before they moved up (5.6, Dec 23).
+// Paul, Dec 23: "one weight, up and down the scale, threshold gates." So parts
+// of identity that fire in one moment are wired among themselves (`wires`), by
+// the same function and the link's own numbers, and a wire ticks on identity's
+// clock, once per integration. How many each part keeps is identity's `wires`;
+// at 0 none forms. A memory and a part of identity are two scales, and aren't
+// wired to each other.
+function tickLinks(m, of = 'links') {
+    if (!m || !m[of] || typeof m[of] !== 'object') return;
     const p = config.scales.link;
-    for (const [id, w] of Object.entries(m.links)) {
+    for (const [id, w] of Object.entries(m[of])) {
         const r = weigh(Number.isFinite(w) ? w : p.start, 1, 0, p);
-        if (r.below) delete m.links[id]; else m.links[id] = r.w;
+        if (r.below) delete m[of][id]; else m[of][id] = r.w;
     }
-    if (!Object.keys(m.links).length) delete m.links;
+    if (!Object.keys(m[of]).length) delete m[of];
 }
 function wireTogether(data, ms) {
     const p = config.scales.link;
     const byId = new Map(((data && data.memories) || []).filter(x => x && x.id).map(x => [x.id, x]));
     const at = m => (m && m.echoOf ? byId.get(m.echoOf) || null : m);
-    const fired = [...new Set((ms || []).map(at))].filter(m => m && m.id && !m.isIdentity && !m.echoOf);
-    for (const a of fired) {
-        for (const b of fired) {
-            if (a === b) continue;
-            if (!a.links || typeof a.links !== 'object') a.links = {};
-            const w = a.links[b.id];
-            if (Number.isFinite(w)) delete a.links[b.id];   // re-set, so the newest is last among equals
-            a.links[b.id] = Number.isFinite(w) ? weigh(w, 0, 1, p).w : p.start;
+    const here = [...new Set((ms || []).map(at))].filter(m => m && m.id && !m.echoOf);
+    const join = (fired, of, capacity) => {
+        if (!(capacity > 0)) return;
+        for (const a of fired) {
+            for (const b of fired) {
+                if (a === b) continue;
+                if (!a[of] || typeof a[of] !== 'object') a[of] = {};
+                const w = a[of][b.id];
+                if (Number.isFinite(w)) delete a[of][b.id];   // re-set, so the newest is last among equals
+                a[of][b.id] = Number.isFinite(w) ? weigh(w, 0, 1, p).w : p.start;
+            }
+            if (a[of] && Object.keys(a[of]).length > capacity) {
+                const order = Object.keys(a[of]);
+                const keep = order.map((id, i) => ({ id, w: a[of][id], i })).sort((x, y) => (y.w - x.w) || (y.i - x.i)).slice(0, capacity);
+                const kept = new Set(keep.map(x => x.id));
+                for (const id of order) if (!kept.has(id)) delete a[of][id];
+            }
         }
-        if (a.links && Object.keys(a.links).length > p.capacity) {
-            const order = Object.keys(a.links);
-            const keep = order.map((id, i) => ({ id, w: a.links[id], i })).sort((x, y) => (y.w - x.w) || (y.i - x.i)).slice(0, p.capacity);
-            const kept = new Set(keep.map(x => x.id));
-            for (const id of order) if (!kept.has(id)) delete a.links[id];
-        }
-    }
+    };
+    const fired = here.filter(m => !m.isIdentity);
+    join(fired, 'links', p.capacity);
+    join(here.filter(m => m.isIdentity && m.moved), 'wires', config.scales.identity.wires);
     return fired.length;
 }
 // What a memory is linked to over the link's ceiling, the heaviest first.
@@ -760,6 +783,7 @@ function factualOf(m, { cue = null, brief = false, asked: askedChars = ASKED_CHA
     const asked = askedOf(m), said = saidOf(m);
     const what = [];
     if ((m.tags || []).includes('dream')) what.push(`dreamed ${quotedOf(typeof m.name === 'string' && m.name.trim() ? m.name : m.narrative, SAID_CHARS)}`);
+    else if (pairFactOf(m)) what.push(startOf(pairFactOf(m), RENDER_CAP * 2));
     else if (m.isIdentity || m.kind === 'written') { if (said) what.push(quotedCue(said, SAID_CHARS, cue)); }
     else {
         // Settled, its line is what the knower wrote, as it remembers it, and
@@ -772,6 +796,8 @@ function factualOf(m, { cue = null, brief = false, asked: askedChars = ASKED_CHA
         }
         // What came of it, on the act's own line (ONE EPISODE).
         const ep = episodeOf.get(m);
+        // An answer and the line that settled it are its sentence (ONE SENTENCE FOR THE PAIR).
+        if (ep && ep.settled && ep.settled.length && !settledOf(m)) what.splice(0, what.length, pairSentenceOf(null, m, ep.settled[ep.settled.length - 1]));
         if (ep) {
             for (const b of ep.answers) what.push(`${answererOf(b)} ${b.kind === 'measurement' ? 'measured' : 'answered'} ${quotedCue(saidOf(b), SAID_CHARS, cue)}`);
             if (ep.reports.length) what.push('and I passed it on');
@@ -1089,7 +1115,15 @@ function asksOf(m, data = null) {
     const e = !m.why && data ? wordsEchoOf(data, m) : null;
     return /\?\s*$/.test(String(m.why || (e && e.why) || ''));
 }
-const holdsTold = (m, data = null) => !!m && !m.echoOf && !asksOf(m, data) && !(isExchange(m) && spokenBySystem(m));
+//
+// A relation holds something told when a telling is in it, though a question
+// made it: `toldIn`, marked where memories cross (integrate(), in mind.js). An
+// answer crosses before the line that settled it, which then joins it as an
+// echo, so what stood for the thing was a question, and a question is on no
+// list. In three runs of four weeks, all 12 things a ring had been put right
+// about left its list, and none of the 12 it had simply been told (5.6, Dec 22;
+// its kit's trial 10 is one such run).
+const holdsTold = (m, data = null) => !!m && !m.echoOf && (!!(m.isIdentity && m.toldIn) || (!asksOf(m, data) && !(isExchange(m) && spokenBySystem(m))));
 const spokenBySystem = m => m.who === 'System' || m.whySource === 'system';
 // A turn nobody asked for: the node's own voice saying what its senses reported.
 const spokenBySenses = m => m.whySource === 'sense';
@@ -1780,8 +1814,21 @@ function dueLines(data, now = Date.now(), { speaking = false } = {}) {
 // mind (A THING'S LINES BY WHAT CAME TO MIND, below). "So now, as Dana said
 // yesterday evening: the spare key, in the kitchen drawer." The reply decides
 // what to make of it.
+//
+// --- THE QUESTION NAMES ITS THING (Dec 23) ---
+// A telling that puts an answer right often names its thing only as the
+// question did. Told "The letter is under the clock.", asked "Where is the
+// letter?", and told "It's in the desk drawer.", the floor's 8B settled his
+// answer with the telling, slept, and asked again said under the clock
+// (runs-w26, llama-night-clock.out): the reply opened "So now, as the operator
+// said 16 minutes ago: "The letter is under the clock."", because "the letter,
+// in the desk drawer" was refused, the letter not being said. So when the
+// telling settles an answer (AN ANSWER STAYS OPEN, in mind.js), the thing may
+// be named in the words of the question that answer was to (`named`). How it
+// is must still be said, outside a question, and a question alone still sets
+// nothing.
 const NOW_CAP = 140, NOW_SHOWN = 2;
-function nowFrom(line, said) {
+function nowFrom(line, said, named = '') {
     const t = String(line ?? '').replace(/\*+/g, '').replace(/^[\s"'“”]+|[\s"'“”.]+$/g, '').replace(/\s+/g, ' ').trim();
     if (!t) return null;
     // Asked for the thing, then, after a comma, how it is, the real 8B wrote it
@@ -1798,7 +1845,10 @@ function nowFrom(line, said) {
     const statements = String(said ?? '').split(/(?<=[.!?])\s+/).filter(x => !/\?["'”’)\]]*\s*$/.test(x.trim()));
     const heard = new Set(getTokens(statements.join(' ')));
     const words = getTokens(t);
-    if (!words.length || words.some(w => !heard.has(w))) return { refused: t, why: 'not all of it was said, outside a question' };
+    if (!words.length || words.some(w => !heard.has(w))) {
+        const naming = new Set([...heard, ...getTokens(named)]), how = getTokens(is);
+        if (!named || !how.length || how.some(w => !heard.has(w)) || getTokens(thing).some(w => !naming.has(w))) return { refused: t, why: 'not all of it was said, outside a question' };
+    }
     return { thing: subjectOf(thing), is: is.length > NOW_CAP ? headGist(is, NOW_CAP) : is };
 }
 // What is true now of the things what was said names: a thing's newest
@@ -1861,6 +1911,13 @@ function nowLines(data, came, now = Date.now(), skip = [], shown = NOW_SHOWN) {
     const tellings = new Map();
     for (const m of all) {
         if (!m || m.echoOf || !m.now || !m.now.thing || !m.now.is) continue;
+        // Shown wrong since it was said (WHAT IT WAS TOLD CAN BE THE FIRST HALF).
+        // Only a telling: once an answer that was wrong has become part of the
+        // ring, its `now` is the line that put it right, from the same moment.
+        // Read as shown wrong, the correction dropped out of the opening
+        // (5.6, Dec 24).
+        const by = m.undone || (m.settledBy && m.settledBy.wrong && !asksOf(m, data) ? m.settledBy : null);
+        if (by && nowAt(m) <= Date.parse(by.at)) continue;
         const key = [...new Set(getTokens(m.now.thing))];
         if (!key.length) continue;
         // --- WHAT IS TRUE NOW FOLLOWS THE SUBJECT (Dec 14, working-19) ---
@@ -2000,7 +2057,7 @@ function sureWords(m) {
 // case the author wrote, a note, another ring's answer, leads with how it was
 // known, as before. A settled exchange is the knower's own account, and says
 // who said what in its own words.
-function recalledBlockFor(m, { sure: withSure = true, voice = '' } = {}) {
+function recalledBlockFor(m, { sure: withSure = true, voice = '', pair = '' } = {}) {
     const ask = RENDER_CAP, qcue = undefined;
     const ep = episodeOf.get(m);
     const came = ep ? ep.answers.map(b => {
@@ -2016,8 +2073,18 @@ function recalledBlockFor(m, { sure: withSure = true, voice = '' } = {}) {
     }).join('') : '';
     // A settled memory is shown as the knower wrote it, whole: the code does
     // not cut the knower's own compression again (WHAT CAME BACK SETTLES).
-    const settled = !!settledOf(m);
-    const text = whatHappened(m);
+    // An answer that is part of the ring, with what settled it, comes back as
+    // its fact: its own words alone are the answer that was wrong, without what
+    // put it right, and shown its own words the ring says them again.
+    // One that isn't yet part of the ring comes back as its pair's sentence
+    // (`pair`), and leaves out what the ring replied to being put right: on the
+    // floor's 8B that reply was a suspicion, the page offered to read it whole,
+    // and it read its own suspicion again and said it (5.6, Dec 22, from
+    // llama-follow-look.out).
+    const fact = pair || pairFactOf(m);
+    const settled = !!fact || !!settledOf(m);
+    const text = fact || whatHappened(m);
+    if (fact) voice = '';
     const cut = settled || text.length <= RENDER_CAP ? null : cutOf(text, RENDER_CAP);
     const shownText = settled || text.length <= RENDER_CAP ? text : (cut ? cut.text : `${text.slice(0, RENDER_CAP)}…`);
     // What was said to the ring, and by whom, ahead of what it said back
@@ -2037,7 +2104,10 @@ function recalledBlockFor(m, { sure: withSure = true, voice = '' } = {}) {
     // alone, and on working-7's run B the account Holmes was shown for the
     // telling was "I was asked to recall where a letter was hidden, but I had
     // no memory of it being hidden in the first place."
-    const body = (heard ? `${heard}\n${actsShort(m) || 'I replied'}: "${String(shownText).replace(/"/g, "'")}"${came}${missed}` : `${shownText}${came}${missed}`)
+    // What settled it, said as the pair's sentence says it (ONE SENTENCE FOR THE PAIR).
+    const after = ep && ep.settled && ep.settled.length ? ` ${toldAfterOf(ep.settled[ep.settled.length - 1])}${m.settledBy && m.settledBy.felt ? ` Felt: ${m.settledBy.felt}.` : ''}` : '';
+    const back = m.short && !settled ? `, in short: ${ended(m.short)}` : `: "${String(shownText).replace(/"/g, "'")}"`;
+    const body = (heard ? `${heard}\n${actsShort(m) || 'I replied'}${back}${came}${missed}${after}` : `${shownText}${came}${missed}${after}`)
         + (voice ? `\n${voice}` : '');
     // What a cut kept, now and when it was rewritten, after the words (THE NAMES GO AFTER).
     const also = alsoOf(keptUnion(m.kept, cut ? cut.kept : []));
@@ -2362,8 +2432,11 @@ function heldAs(data, key) {
 // Until -az it kept no kind, words or account: another ring's answer, said
 // again, was given nothing of what happened now, and its lines were refused
 // at every sleep (the rig: 34 times in one evening); one that had settled was
-// said again from its words, not its account.
-const newestOf = m => ({ who: m.who, why: m.why, what: m.what, whySource: m.whySource, where: m.where, tags: m.tags,
+// said again from its words, not its account. It keeps its id and the link to
+// the other half of its pair too, so the words its echo holds and the pair's
+// sentence are found (ONE SENTENCE FOR THE PAIR).
+const newestOf = m => ({ ...(m.id ? { id: m.id } : {}), ...(m.settles ? { settles: m.settles } : {}), ...(m.settledBy ? { settledBy: { ...m.settledBy } } : {}), ...(typeof m.question === 'boolean' ? { question: m.question } : {}), ...(m.short ? { short: m.short } : {}),
+                         who: m.who, why: m.why, what: m.what, whySource: m.whySource, where: m.where, tags: m.tags,
                          ...(m.kind ? { kind: m.kind } : {}), ...(m.narrative ? { narrative: m.narrative } : {}),
                          ...(m.settled ? { settled: m.settled } : {}), ...(m.speaker ? { speaker: m.speaker } : {}),
                          ...(m.context ? { context: m.context } : {}), ...(m.name ? { name: m.name } : {}) });
@@ -2395,13 +2468,12 @@ const faceText = m => (m.moved && typeof m.shape === 'string' && m.shape.trim() 
 // yet to find it."
 const TOOK_FROM = 'What I took from it: ';
 const faceLine = m => (m.moved && typeof m.shape === 'string' && m.shape.trim() ? `${TOOK_FROM}${m.shape.trim()}` : faceText(m));
-function faceOf(memories) {
-    const p = config.scales.identity;
+function faceOf(memories, left = config.scales.identity.face) {
     const all = (memories || []).filter(m => m && m.isIdentity);
     const shown = all.filter(m => !m.moved);
     const lived = all.filter(m => m.moved)
         .sort((a, b) => (b.weight || 0) - (a.weight || 0) || String(b.moved).localeCompare(String(a.moved)));
-    let room = p.face;
+    let room = left;
     for (const m of lived) {
         const size = faceLine(m).length + 1;
         if (size > room) continue;
@@ -2561,6 +2633,17 @@ function bindEpisodes(held, all) {
         episodeOf.get(a).missed.push(c);
         folded.add(c);
     }
+    // An answer and the line that settled it (AN ANSWER STAYS OPEN, in
+    // mind.js): one episode, on the answer's line, in ONE SENTENCE FOR THE
+    // PAIR.
+    for (const c of held) {
+        const a = c.settles ? byId.get(c.settles) : null;
+        if (!a || a === c || !here.has(a) || movedOn(a, c)) continue;
+        if (!episodeOf.has(a)) episodeOf.set(a, { answers: [], reports: [], missed: [], cue: null });
+        const ep = episodeOf.get(a);
+        (ep.settled || (ep.settled = [])).push(c);
+        folded.add(c);
+    }
     // Where what each said came from (WHERE WHAT I SAID CAME FROM).
     for (const m of held) {
         const s = isAct(m) ? null : sourceOf(m, byId);
@@ -2568,8 +2651,133 @@ function bindEpisodes(held, all) {
     }
     return held.filter(m => !folded.has(m));
 }
-// What came of an act, for a use of it: its answers and their reports.
-const episodeMembers = m => { const ep = m ? episodeOf.get(m) : null; return ep ? [...ep.answers, ...ep.reports, ...(ep.missed || [])] : []; };
+// What came of an act, for a use of it: its answers and their reports, and
+// what settled an answer.
+const episodeMembers = m => { const ep = m ? episodeOf.get(m) : null; return ep ? [...ep.answers, ...ep.reports, ...(ep.missed || []), ...(ep.settled || [])] : []; };
+
+// --- ONE SENTENCE FOR THE PAIR (Dec 22, working-26) ---
+// An answer and the line that settled it are said one way wherever they are
+// shown: as the thing's line on recall's list while that line is its newest,
+// as the pair's line on a page and in what came to mind, and as the fact that
+// moves up. It is made of the words as they were said:
+//   Asked "Where is the letter?", I said "Under the clock." The operator
+//   told me after: "It's in the desk drawer."
+// and, once sleep has read the two together, how it felt (THE PAIR'S TONE,
+// in mind.js). 5.6's kit found each place apart (Dec 22): recall's line was
+// the telling's own words, "You're wrong." (The operator), and nothing on the
+// list named the letter; what moved up was the question, and his answer was
+// lost.
+// The words as they were said: a settled memory's went with its echo (THE
+// WORDS GO WITH THE ECHO).
+function wordsSaidOf(data, m) {
+    const e = data && settledOf(m) ? wordsEchoOf(data, m) : null;
+    const w = e || m;
+    return { asked: String((w && w.why) || m.why || '').replace(/\s+/g, ' ').trim(), said: String((w && w.what) || '').replace(/\s+/g, ' ').trim() };
+}
+// --- WHEN THE WORDS HAVE GONE (Dec 22) ---
+// Sleep moves the words of what it writes again to an echo, and the echo fades
+// about 45 memories on. While it sounds the sentence is made of its words. After
+// that each half is told as sleep kept it, and not in quotation marks. As first
+// built the account was quoted as the operator's own words, and once the echo had
+// gone the pair moved up as: Asked "", I said "" (5.6's kit, trials 7 and 8).
+const ended = t => (/[.!?\u2026"\u201d]$/.test(t) ? t : `${t}.`);
+// `n` is how much of what was told is shown: SAID_CHARS in a line, and as far
+// as RECORD shows any telling where the pair is what came to mind.
+function toldAfterOf(t, data = null, n = SAID_CHARS, after = ' after') {
+    if (!t) return '';
+    // One that is part of the ring takes the words of what joins it, so once its
+    // fact has been said again it is told as what that rests on.
+    if (data && t.isIdentity && t.factFrom && t.grain) { const r = restsOn(data, t); return r.isIdentity ? ended(String(t.grain)) : toldAfterOf(r, data, n, after); }
+    if (isAnswer(t)) return `${capFirst(answererOf(t))} answered${after}: ${closedQuote(saidOf(t), n)}`;
+    // A look the ring asked for is its own act, and what came back is the
+    // `result`: the `why` is what it asked the eye for.
+    if (t.kind === 'measurement') { const at = eyePlaceOf(t); return `I looked${at ? ` at the ${at}` : ''}${after}, and saw: ${closedQuote(saidOf(t), n)}`; }
+    const heard = data ? wordsSaidOf(data, t).asked : String(t.why || '').replace(/\s+/g, ' ').trim();
+    if (!heard && wordsMoved(t)) return ended(settledOf(t));
+    const words = heard || String(saidOf(t) || '').replace(/\s+/g, ' ').trim();
+    if (spokenBySenses(t) || t.kind === 'perception') {
+        const place = eyePlaceOf(t);
+        return `My senses${place ? ` at the ${place}` : ''} saw${after}: ${closedQuote(words || saidOf(t), n)}`;
+    }
+    return `${capFirst(speakerOf(t))} told me${after}: ${closedQuote(words, n)}`;
+}
+// Words in quotation marks, and a full stop after them when they end without one.
+const closedQuote = (t, n = SAID_CHARS) => { const q = quotedOf(t, n); return /[.!?\u2026]"$/.test(q) ? q : `${q}.`; };
+// --- WHAT IT WAS TOLD CAN BE THE FIRST HALF (Dec 23) ---
+// When another line shows that what the ring was told was wrong (WHERE THE TWO
+// DISAGREE, in mind.js), the two are a pair as well, said as they came:
+//   The operator told me: "The letter is on the desk." I looked at the desk
+//   after, and saw: "a bare desk, with no letter on it."
+// What has become part of the ring keeps its fact, and is marked (`undone`)
+// with what undid it, until sleep says the fact again with both. The mark on an
+// answer is about what the ring said: what it was told then stands.
+const shownWrong = (m, data = null) => !!(m && (m.undone || (m.settledBy && m.settledBy.wrong && !asksOf(m, data))));
+const PAIR_MOST = 400;      // a pair's line, and the fact it becomes (GRAIN_CAP * 2, in mind.js)
+// The memory a fact of the ring's rests on: the one it was last said from, or
+// the line that settled that one. Anything else rests on itself.
+const restsOn = (data, m) => { const f = (m && m.isIdentity && m.factFrom && ((data && data.memories) || []).find(x => x && x.id === m.factFrom)) || m; return (m && m.isIdentity && settlerOf(data, f)) || f; };
+// What was told, as it was told; or the fact it is held as, once those words
+// have gone.
+function tellingOf(data, m, n = SAID_CHARS) {
+    const t = restsOn(data, m);
+    return t === m && m.isIdentity && (m.factFrom || asksOf(m, data) || !wordsSaidOf(data, m).asked) ? ended(String(m.grain)) : toldAfterOf(t, data, n, '');
+}
+// The pair a memory is part of, whichever part it is: what came first, and the
+// line that settled it. A telling an answer leaned on is part of the answer's
+// pair, so the three are one story from any of them.
+function pairOf(data, m) {
+    const first = answerWith(data, m);
+    if (first) return { a: first, t: m };
+    const t = settlerOf(data, m);
+    if (!t) return null;
+    const a = t.settles && t.settles !== m.id ? answerWith(data, t) : null;
+    return a && a.settledBy && a.settledBy.from && a.settledBy.from.id === m.id ? { a, t } : { a: m, t };
+}
+function pairSentenceOf(data, a, t, n = SAID_CHARS) {
+    if (!a) return '';
+    if (t && a.isIdentity && a.grain && a.factFrom && a.factFrom === t.id) return String(a.grain);
+    if (t && t.isIdentity && t.grain && t.factFrom && t.factFrom === a.id) return String(t.grain);
+    if (t && a.isIdentity && a.undone && a.undone.id === t.id && a.grain) return `${tellingOf(data, a)} ${toldAfterOf(t, data, n)}`;
+    const felt = a.settledBy && a.settledBy.felt ? ` Felt: ${String(a.settledBy.felt).replace(/[.\s]+$/, '')}.` : '';
+    if (!asksOf(a, data)) return `${toldAfterOf(a, data, n, '')}${t ? ` ${toldAfterOf(t, data, n)}` : ''}${felt}`;
+    const { asked, said } = wordsSaidOf(data, a);
+    const by = a.whySource === 'peer' && a.who ? ` by ${a.who}` : '';
+    // A relation said again from a later instance takes that one's words, and
+    // they may have gone: the pair is then the fact it holds.
+    if (!asked && !said && !settledOf(a)) return a.grain ? String(a.grain) : t ? toldAfterOf(t, data, n) : '';
+    // An answer that ran longer than this has room for is said in the few words
+    // the knower gave it (HIS ANSWER, IN A FEW WORDS, in mind.js), and not in
+    // quotation marks: they are its own account of it.
+    const mine = a.short ? `I said, in short: ${ended(a.short)}` : `I said ${closedQuote(said)}`;
+    const first = !asked && !said && settledOf(a) ? (a.short ? `${startOf(settledOf(a), SAID_CHARS)} ${mine}` : ended(settledOf(a))) : `Asked${by} ${quotedOf(asked, ASKED_CHARS)}, ${mine}`;
+    const pair = `${first}${t ? ` ${toldAfterOf(t, data, n)}` : ''}${felt}`;
+    // What the answer leaned on comes first, and in a line it is the first to
+    // give way: cut at the end, the line would lose what put the ring right.
+    const from = a.settledBy && a.settledBy.from ? `${a.settledBy.from.said} ` : '';
+    return n > SAID_CHARS || from.length + pair.length <= PAIR_MOST ? `${from}${pair}` : pair;
+}
+// The fact of an answer that is part of the ring with what settled it: the
+// pair's sentence, as it moved up. A relation that was made by a telling, and
+// said again from a pair, holds one too (`holdsPair`, in mind.js). As first
+// built its line and its page were the account of the question: asked where
+// the stranger was, Holmes had "Where is the stranger? I shall look into it.",
+// and not the drawer his own fact named, in 5 to 7 asks of 72 over four weeks
+// in which each thing had moved once (5.6, Dec 23).
+const pairFactOf = m => (m && m.isIdentity && m.moved && (m.settledBy || m.holdsPair) && m.grain ? String(m.grain) : '');
+// The answer a line settled, and the line that settled an answer.
+const settledAnswerOf = (data, t) => (t && t.settles && data ? (data.memories || []).find(m => m && m.id === t.settles) || null : null);
+const settlerOf = (data, a) => (a && a.settledBy && data ? (data.memories || []).find(m => m && m.id === a.settledBy.id) || null : null);
+// --- A FACT THAT HAS MOVED ON (Dec 23) ---
+// An answer that is part of the ring takes the words of what joins it: once the
+// thing has moved, and the news has joined, those are the news'. The line that
+// had put the ring right may still be a memory of its own, and the two are no
+// pair then. Said as one, the news came first and the old place after it, as if
+// it had put the news right: Asked "The letter is on the shelf now.", I said
+// "Noted." The operator told me after: "It's in the desk drawer." (5.6, Dec 23).
+// `factFrom` is the memory a fact was last said from (sayAgain, in mind.js).
+const movedOn = (a, t) => !!(a && t && a.isIdentity && a.factFrom && a.factFrom !== t.id && !(a.undone && a.undone.id === t.id));
+// The answer a line settled, while the two are still a pair.
+const answerWith = (data, t) => { const a = settledAnswerOf(data, t); return a && !movedOn(a, t) ? a : null; };
 // Whom an ask asked, in a word, from the act it was kept as.
 const askedWhom = m => { const a = String((m && m.act) || '').match(ASK_TAG); return a ? nameOf(a[1].trim()) || a[1].trim() : ''; };
 // Who answered, in a word: the ring by its last name, or my eyes.
@@ -2599,15 +2807,17 @@ const answererOf = b => (b && b.kind === 'measurement' ? 'my eyes' : nameOf((b &
 // measured or saw, a dream. A memory of the ring's own story is its own, and
 // is no source to name. Eight steps at most, and a loop ends it. An ask or a
 // look the ring made is an act, not something said, and names no source.
+// `held` gives what has become part of the ring as well: it is no source to
+// name, and it is what an answer leans on most (leanedOn, in mind.js).
 const isAct = m => !!m && typeof m.act === 'string' && (ASK_TAG.test(m.act) || FOCUS_TAG.test(m.act));
-function sourceOf(m, byId) {
+function sourceOf(m, byId, held = false) {
     const seen = new Set(m ? [m] : []);
     let r = m && m.recalledId ? byId.get(m.recalledId) : null;
     while (r && !seen.has(r) && seen.size < 8 && isExchange(r) && r.whySource === 'peer' && r.recalledId && byId.has(r.recalledId)) {
         seen.add(r);
         r = byId.get(r.recalledId);
     }
-    return r && !seen.has(r) && !r.isIdentity ? r : null;
+    return r && !seen.has(r) && (held || !r.isIdentity) ? r : null;
 }
 // Who a source came from, in a word, as the ring says it of itself: the
 // operator, another ring by its last name, eyes; nothing for a dream, the
@@ -2770,4 +2980,4 @@ const sanitizeId = (id) => {
     return id.replace(/[^a-zA-Z0-9\-_]/g, '').substring(0, 50);
 };
 
-module.exports = { asksOf, holdsTold, wokeOf, nameSpeaker, holdWords, wordsMoved, settleEcho, wordsEchoOf, voiceOf, nowFrom, nowLines, nowSaidOf, NOW_SHOWN, speakerOffer, aboutCheckOf, aboutKey, LOOK_TAG, lookSaid, actsSaid, actsShort, actLine, holdAbout, tickSpeaker, aboutOf, whoTheyAre, dayNameOf, dueOf, dueFrom, dueLines, dayKeyOf, DUE_SHOWN, moreBehind, linkedBy, readOf, READ_WHEN, readWhenCame, askerOf, wordsAsSaid, tickLinks, wireTogether, linkedOver, settledOf, upTo, fieldOf, used, newestOf, whyNotWhole, howOf, migrate, sanitizeId, STOP_WORDS, sanitize, RENDER_CAP, weigh, HERE, remember, strengthen, isAnswer, SYSTEM_TURN_MARKERS, isSystemTurn, NUMBER_WORD_RE, MULTI_WORD_NAME, IRREDUCIBLE, SMALL_FROM, NOT_A_NAME, extractIrreducibles, tailGist, headGist, sentencesOf, cueSentence, makeGist, cutOf, alsoOf, quoteCut, keptUnion, getTokens, SIX, unpointed, knifeOf, WRITTEN_WORDS, subjectOf, subjectKey, subjectSource, thingsOf, nameOf, whoOf, placeOf, whoList, tonesOf, askedOf, saidOf, quotedOf, readWhyOf, factualOf, heldWhole, listed, subjectsIn, whenOf, FOLD_SHOWN, WHEN_ORDER, foldsOf, readLines, wholeOf, LEGACY_WHAT, isExchange, spokenBySystem, spokenBySenses, eyePlaceOf, replyOf, whyIsOperators, whatHappened, ageOf, CONTEXT_CAP, SAID_CAP, makeEcho, reconsolidate, restoreFrom, restoreVersion, keyOf, relationOf, heldAs, faceText, faceLine, faceOf, withOf, NUMBER_WORDS, ONE_AS_NUMBER, FILLED_IN, startOf, ASKED_CHARS, recalledBlockFor, sureWords, verdictsOf, whoKnew, dialOf, SAID_CHARS, WHY_CHARS, speakerOf, speakerWord, speakerKind, SPEAKER_KINDS, isTheSpeakers, speakerFrom, learnSpeaker, speakerStamp, askedIn, capFirst, actWords, eventOf, cutWords, wordsOf, lineOf, titleOf, ASK_TAG, FOCUS_TAG, episodeOf, bindEpisodes, episodeMembers, answererOf, quotedCue, isAct, sourceOf, sourceWho, drawnFromWords, drawnFrom, byWords, byTheAuthor };
+module.exports = { ended, shownWrong, restsOn, tellingOf, pairOf, pairFactOf, wordsSaidOf, asksOf, holdsTold, wokeOf, nameSpeaker, holdWords, wordsMoved, settleEcho, wordsEchoOf, voiceOf, nowFrom, nowLines, nowSaidOf, NOW_SHOWN, speakerOffer, aboutCheckOf, aboutKey, LOOK_TAG, lookSaid, actsSaid, actsShort, actLine, holdAbout, tickSpeaker, aboutOf, whoTheyAre, dayNameOf, dueOf, dueFrom, dueLines, dayKeyOf, DUE_SHOWN, moreBehind, linkedBy, readOf, READ_WHEN, readWhenCame, askerOf, wordsAsSaid, tickLinks, wireTogether, linkedOver, settledOf, upTo, fieldOf, used, newestOf, whyNotWhole, howOf, migrate, sanitizeId, STOP_WORDS, sanitize, RENDER_CAP, weigh, HERE, remember, strengthen, isAnswer, SYSTEM_TURN_MARKERS, isSystemTurn, NUMBER_WORD_RE, MULTI_WORD_NAME, IRREDUCIBLE, SMALL_FROM, NOT_A_NAME, extractIrreducibles, tailGist, headGist, sentencesOf, cueSentence, makeGist, cutOf, alsoOf, quoteCut, keptUnion, getTokens, SIX, unpointed, knifeOf, WRITTEN_WORDS, subjectOf, subjectKey, subjectSource, thingsOf, nameOf, whoOf, placeOf, whoList, tonesOf, askedOf, saidOf, quotedOf, readWhyOf, factualOf, heldWhole, listed, subjectsIn, whenOf, FOLD_SHOWN, WHEN_ORDER, foldsOf, readLines, wholeOf, LEGACY_WHAT, isExchange, spokenBySystem, spokenBySenses, eyePlaceOf, replyOf, whyIsOperators, whatHappened, ageOf, CONTEXT_CAP, SAID_CAP, makeEcho, reconsolidate, restoreFrom, restoreVersion, keyOf, relationOf, heldAs, faceText, faceLine, faceOf, withOf, NUMBER_WORDS, ONE_AS_NUMBER, FILLED_IN, startOf, ASKED_CHARS, recalledBlockFor, sureWords, verdictsOf, whoKnew, dialOf, SAID_CHARS, WHY_CHARS, speakerOf, speakerWord, speakerKind, SPEAKER_KINDS, isTheSpeakers, speakerFrom, learnSpeaker, speakerStamp, askedIn, capFirst, actWords, eventOf, cutWords, wordsOf, lineOf, titleOf, ASK_TAG, FOCUS_TAG, episodeOf, bindEpisodes, episodeMembers, pairSentenceOf, toldAfterOf, settledAnswerOf, answerWith, settlerOf, answererOf, quotedCue, isAct, sourceOf, sourceWho, drawnFromWords, drawnFrom, byWords, byTheAuthor };

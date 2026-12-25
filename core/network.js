@@ -279,10 +279,21 @@ class Network {
 
     // --- THE SIGNED BODIES ---
     /** The caller's leg: a hello or an ask, signed. */
+    //
+    // --- A RING NEVER SIGNS EARLIER THAN IT LAST SIGNED (Dec 22, working-26) ---
+    // A leg is taken only if it was signed after the last one taken from that
+    // ring (IN ORDER, PER RING, in serve), so a ring's own clock can't step
+    // back: a leg is signed at its clock, or one millisecond past its last
+    // signature, whichever is later. A Pi with no clock of its own steps back
+    // whenever it's unplugged, and starts again from the last time it saved:
+    // unplugged and brought back an hour behind, Holmes was refused by Dupin
+    // until this (5.6's kit, trial 6, Dec 22).
     sign1(data, { kind = 'hello', to = null, head = null, port = this.port, question, words = null } = {}) {
         this.ensure(data);
+        const n = netOf(data);
+        n.signedAt = iso(Math.max(now(), (Date.parse(n.signedAt) || 0) + 1));
         const body = { v: 1, leg: 1, kind, from: Object.assign(this._from(data), { port }), to: to || null,
-                       nonce: crypto.randomBytes(16).toString('hex'), at: new Date().toISOString(), head: head || null };
+                       nonce: crypto.randomBytes(16).toString('hex'), at: n.signedAt, head: head || null };
         if (kind === 'ask') body.question = String(question || '').slice(0, TEXT_MAX);
         // Whose words the question is, when the caller says (WHOSE WORDS, in ask).
         if (kind === 'ask' && words && typeof words === 'object' && words.by === 'operator') {
@@ -502,6 +513,10 @@ class Network {
         const r = this._relFor(n, address, where);
         return r && r.chain.length ? r.chain[r.chain.length - 1].hash : null;
     }
+    // Whose legs are read in one order: a ring at its seat, or at its host
+    // when it names no seat (IN ORDER, PER RING, in serve). Two copies of a
+    // ring are two orders, as they are two relationships (TWO HOLMES).
+    _orderOf(from, where) { return `${from.address}|${seatOf(from) || (where && where.host) || ''}`; }
     // What a match says this ring's last exchange with the other is.
     _tipOf(m) {
         if (m.rel) return m.rel.chain.length ? m.rel.chain[m.rel.chain.length - 1].hash : null;
@@ -511,14 +526,27 @@ class Network {
 
     // A completed exchange: the clock ticks every other relationship once,
     // the one it was with gains (or starts), each ring keeps it, and it mints.
+    //
+    // --- A HELLO IS THE MEETING (Dec 22, working-26) ---
+    // The first hello starts the relationship, and mints once: two rings met.
+    // A hello again, to a ring already held, keeps the line open as a
+    // heartbeat does, and as a heartbeat earns nothing ("A heartbeat keeps a
+    // line open and earns nothing", sensoryBus.js): it is kept in the chain, signed by both, and carries
+    // what the ring says of itself now, its name and its address, and it
+    // changes no weight, ticks no clock, and mints nothing. A relationship
+    // grows on what was said: an ask, answered, confirmed by both. Until
+    // working-26 each hello was an exchange like any other, and three LINK
+    // presses made two rings trusted with nothing said (5.6's run, Dec 21).
+    // Paul: "no credits for just being an eager beaver."
     _complete(data, { from, host, kind, hash, at, sigs, m }) {
         const n = netOf(data);
         const p = config.scales.network;
         const clockBefore = n.exchanges;
-        n.exchanges += 1;
         let rel = m.rel && n.relationships.includes(m.rel) ? m.rel : null;
+        const greeting = kind === 'hello' && !!rel;
+        if (!greeting) n.exchanges += 1;
         // Every other relationship ticks once. Under the floor it lapses.
-        for (const r of [...n.relationships]) {
+        for (const r of greeting ? [] : [...n.relationships]) {
             if (r === rel) continue;
             const out = weigh(r.weight, 1, 0, p);
             r.weight = out.w;
@@ -528,7 +556,9 @@ class Network {
             }
         }
         const prev = this._tipOf(m);
-        if (rel) {
+        if (greeting) {
+            // Kept, and nothing moves (A HELLO IS THE MEETING).
+        } else if (rel) {
             const out = weigh(rel.weight, 0, 1, p);
             rel.weight = out.w;
             rel.exchanges = (rel.exchanges || 0) + 1;
@@ -540,7 +570,9 @@ class Network {
             // A new relationship: one starting fresh, or a branch of one this
             // ring already holds, from the weight it had at the split.
             const split = m.split && m.split.at ? m.split : null;
-            const w = split ? split.at.w * Math.pow(p.decay, Math.max(0, clockBefore - split.at.t)) + p.gain : p.start;
+            // A branch carries the weight it had at the split; a hello adds
+            // nothing to it, as to any (A HELLO IS THE MEETING).
+            const w = split ? split.at.w * Math.pow(p.decay, Math.max(0, clockBefore - split.at.t)) + (kind === 'ask' ? p.gain : 0) : p.start;
             rel = { address: from.address, branch: hash, name: text(from.name) || 'a ring', role: text(from.role), level: text(from.level),
                     mass: Number.isFinite(from.mass) ? from.mass : 0, host, seat: seatOf(from), publicKey: from.publicKey,
                     weight: w, exchanges: split ? (split.at.n || 0) + 1 : 1, first: iso(now()), latest: null,
@@ -568,7 +600,7 @@ class Network {
             for (const r of leaving) console.log(`\u{1f517} LAPSED: ${r.name} (${shortOf(r.address)}…) leaves whole: past ${p.capacity} relationships, it was the lightest.`);
             n.relationships = n.relationships.filter(r => !leaving.includes(r));
         }
-        milestones.mint(data, { scale: 'network', at });
+        if (!greeting) milestones.mint(data, { scale: 'network', at });
         // A link to that address is linked now, whichever side said hello.
         for (const l of n.links) if (l.address === from.address) l.state = 'linked';
         // What the line shows of it.
@@ -616,6 +648,26 @@ class Network {
                 this._knocked(data.id, from, where);
                 return refuse(403, 'not linked here');
             }
+            // --- IN ORDER, PER RING (Dec 22, working-26) ---
+            // Each pair of rings keeps its own exchanges, in order (THE
+            // NETWORK SCALE), and a leg is taken only if it was signed after
+            // the last one taken from that ring, from that seat. The time is
+            // kept in the ring, so it holds across a restart. A copy sent
+            // again is refused, and says both times. No clock has to agree
+            // with another: each ring's legs are read against its own, and a
+            // ring never signs earlier than it last signed (sign1). Until
+            // working-26 a signed question was answered whenever it came:
+            // 5.6 sent one again thirty days later by Dupin's clock, and Dupin
+            // answered it and stored a new memory (5.6's run, Dec 21). A
+            // window of minutes was planned first, and would have refused a
+            // Pi whose clock is days out on tour (5.6, Dec 22).
+            const order = this._orderOf(from, where);
+            const last = (n.heardAt || {})[order];
+            if (!Number.isFinite(Date.parse(body.at))) return refuse(400, 'it says no time it was signed');
+            if (last && !(Date.parse(body.at) > Date.parse(last))) {
+                console.log(`\u{1f517} OUT OF ORDER: ${text(from.name) || 'a ring'} (${shortOf(from.address)}…) sent a leg signed at ${body.at}, and the last taken from it was signed at ${last}. Refused.`);
+                return refuse(400, `out of order: this leg was signed at ${body.at}, and the last this ring took from yours was signed at ${last}. A copy sent again is refused.`);
+            }
             this._heard(data.id, from, where);
             // One exchange between two rings at a time, so each keeps them in
             // the same order: while this ring has its own out with the caller,
@@ -623,10 +675,12 @@ class Network {
             if (me.out.has(from.address)) return refuse(409, 'busy: an exchange with you is already out');
             const kind = body.kind === 'ask' ? 'ask' : 'hello';
             let answer = null;
+            const took = () => { n.heardAt = Object.assign({}, n.heardAt, { [order]: body.at }); };
             if (kind === 'ask') {
                 const busy = typeof ctx.busy === 'function' ? ctx.busy() : null;
                 if (busy) return refuse(409, `busy: ${busy}`);
                 if (typeof ctx.answer !== 'function') return refuse(501, 'it answers no questions');
+                took();
                 const said = body.words && typeof body.words === 'object' && body.words.by === 'operator'
                     ? { by: 'operator', name: text(body.words.name).replace(/\s+/g, ' ').trim().slice(0, WORDS_NAME_MAX) } : null;
                 const asker = { name: text(from.name) || 'a ring', handle: handleOf(from.name), address: from.address, short: shortOf(from.address), host,
@@ -634,9 +688,9 @@ class Network {
                                 ...(said ? { words: said } : {}),
                                 relationship: (this._relFor(n, from.address, where) || {}).weight };
                 const got = await ctx.answer(asker);
-                if (!got || !got.said) return refuse(502, (got && got.reason) ? `its call failed: ${got.reason}` : 'its call failed');
+                if (!got || !got.said) return Object.assign(refuse(502, (got && got.reason) ? `its call failed: ${got.reason}` : 'its call failed'), { changed: true });
                 answer = { text: String(got.text || '').slice(0, TEXT_MAX), hedge: got.hedge || {} };
-            }
+            } else took();
             const m = this._match(n, from.address, body.head, where);
             const reply = { leg: 2, ok: true, kind, nonce: body.nonce, mine: crypto.randomBytes(16).toString('hex'), head: this._tipOf(m) };
             if (answer) reply.answer = answer;
@@ -645,7 +699,8 @@ class Network {
             me.pending.set(hash, { from, host, kind, m, until: now() + 2 * config.budgets.modelCallMs + 60000, sig: signHash(hash, n.privateKey) });
             for (const [h, x] of me.pending) if (x.until < now()) me.pending.delete(h);
             while (me.pending.size > PENDING_MAX) me.pending.delete(me.pending.keys().next().value);
-            return { status: 200, json: leg2 };
+            // Saved: the time taken from that ring holds across a restart.
+            return { status: 200, json: leg2, changed: true };
         }
         if (route === 'confirm') {
             const hash = text(body.exchange);

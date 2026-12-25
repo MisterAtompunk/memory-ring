@@ -15,6 +15,16 @@ const memory = require('./memory');   // the ring's own words for what a fragmen
 // own dreams.
 const isDream = m => (m.tags || []).includes('dream');
 const weightOf = m => (Number.isFinite(m.weight) ? m.weight : 0);
+// A true shuffle (Fisher and Yates): every order as likely as any other
+// (THE DRAW IS EVEN, below).
+function shuffled(list) {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
 
 // --- THE NAME, AND THE TONE ---
 // The dream names what it laid together, in a few words that read more than
@@ -133,7 +143,13 @@ class DreamEngine {
         const drawable = data.memories.filter(m => !m.isIdentity && !m.echoOf);
         const waking = drawable.filter(m => !isDream(m));
         const byDate = [...waking].sort((a, b) => new Date(b.created) - new Date(a.created));
-        const recent = byDate.slice(0, 15).sort(() => Math.random() - 0.5).slice(0, 2);
+        // --- THE DRAW IS EVEN (Dec 22, working-26) ---
+        // The two are drawn by a true shuffle. Until working-26 the fifteen
+        // were sorted by a coin toss, which leans: over 200,000 draws the
+        // newest came 25.4% of the time against an even 13.3% (5.6's read of
+        // the repo, Dec 21, measured here). The dream is meant to reach
+        // across the recent days, not to keep landing on the last thing said.
+        const recent = shuffled(byDate.slice(0, 15)).slice(0, 2);
 
         // --- ORPHANS: NEGLECTED, NOT DEMOTED ---
         // The orphan sampler exists to reach memories the main retrieval path

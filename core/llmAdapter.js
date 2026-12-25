@@ -26,6 +26,24 @@ class LLMAdapter {
 
     async complete(systemPrompt, userMessage, options = {}) {
         this.lastCall = null;
+        const { words, report } = await faculties.call(options.kind || 'language', this.wantOf(systemPrompt, userMessage, options));
+        this.lastCall = report;
+        return words || "...";   // Fail gracefully
+    }
+
+    // --- ONE ENTRY, ASKED BY NAME (Dec 22, working-26) ---
+    // The same call, put to one entry of the line by its key, not walked down
+    // the line: recall asks this way how the card that answered writes its
+    // numbers (THE PAGE FITS THE CARD, in mind.js). No entry by that key on
+    // the line is a call that failed.
+    async completeOn(key, systemPrompt, userMessage, options = {}) {
+        this.lastCall = null;
+        const { words, report } = await faculties.callOne(options.kind || 'language', key, this.wantOf(systemPrompt, userMessage, options));
+        this.lastCall = report;
+        return words || "...";
+    }
+
+    wantOf(systemPrompt, userMessage, options = {}) {
         // repeat_penalty is dynamic per cognitive state:
         //   1.0 = conversing/defending (default) — no penalty on instruction tokens
         //   1.1 = observing — pressure for novel, specific visual descriptions
@@ -51,10 +69,9 @@ class LLMAdapter {
         // inspection. What can be recorded is the transaction: which service
         // and model answered, from where, whether the call completed, and,
         // when the first entry didn't answer, the walk. Those facts sit
-        // outside the text and cannot be forged by the text.
-        const { words, report } = await faculties.call(options.kind || 'language', want);
-        this.lastCall = report;
-        return words || "...";   // Fail gracefully
+        // outside the text and cannot be forged by the text. (The report is
+        // lastCall, set by complete() and completeOn().)
+        return want;
     }
 }
 
