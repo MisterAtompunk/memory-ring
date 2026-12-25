@@ -48,8 +48,14 @@
     // --- WHERE IT RUNS ---
     // On a node, /api/version answers; on its own, nothing does.
     async function onNode() {
-        try { const r = await fetch('api/version', { cache: 'no-store' }); if (!r.ok) return false; const j = await r.json(); return !!(j && j.version); }
-        catch (_) { return false; }
+        try {
+            const r = await fetch('api/version', { cache: 'no-store' });
+            // A node that refuses this page is still a node, and says why (5.6, Dec 24).
+            if (r.status === 403) { const { error } = await r.json(); if (!error) return false; window.alert(error); return true; }
+            if (!r.ok) return false;
+            const j = await r.json();
+            return !!(j && j.version);
+        } catch (_) { return false; }
     }
     // The Forge packed on its own says so in its profile, and asks no node.
     const NODE = profile.alone ? false : await onNode();
@@ -57,8 +63,13 @@
     // --- THE NODE'S RINGS ---
     const nodeStore = {
         key: () => localStorage.getItem('mr_api_key') || '',
-        async call(method, url, body) {
+        async call(method, url, body, again = false) {
             const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'x-api-key': this.key() }, body: body ? JSON.stringify(body) : undefined });
+            // Asked for here as on the other pages (api.js), and kept for this browser.
+            if (r.status === 401 && !again) {
+                const typed = window.prompt(this.key() ? 'The node refused the key kept in this browser. Type its key (MR_API_KEY):' : 'This node has a key (MR_API_KEY). Type it to go on. It is kept in this browser.');
+                if (typed && typed.trim()) { localStorage.setItem('mr_api_key', typed.trim()); return this.call(method, url, body, true); }
+            }
             let j = null;
             try { j = await r.json(); } catch (_) { /* answered without a body */ }
             if (!r.ok) throw new Error((j && j.error) || `the node answered ${r.status}`);
@@ -561,7 +572,7 @@
             }
         } catch (_) { /* a page with no rings packed beside it starts empty */ }
     }
-    const list = await rings(null);
+    const list = await rings(null).catch(e => { toast(e.message, true); return []; });
     const last = !NODE ? localStorage.getItem(LS.current) : null;
     const first = (list.find(r => r.id === last) || list[0] || {}).id;
     if (first) { $('ringSelect').value = first; await open(first); } else render();

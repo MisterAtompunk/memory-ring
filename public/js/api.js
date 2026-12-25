@@ -10,13 +10,39 @@ const api = {
         localStorage.setItem('mr_api_key', key);
     },
 
-    request: async (endpoint, method = 'GET', body = null) => {
+    request: async (endpoint, method = 'GET', body = null, again = false) => {
         const headers = { 'Content-Type': 'application/json', 'x-api-key': CONFIG.apiKey };
         const options = { method, headers };
         if (body) options.body = JSON.stringify(body);
         try {
             const res = await fetch(`${CONFIG.baseUrl}${endpoint}`, options);
-            if (res.status === 401) { alert('API Key Rejected.'); return { error: 'Unauthorized: API Key Rejected.' }; }
+            // --- THE KEY CAN BE TYPED WHERE IT'S NEEDED (Dec 22, working-26) ---
+            // A node with a key asks for it here, on the dashboard and the chat
+            // page, and keeps it for this browser, as the Forge's field does.
+            // Until working-26 only the Forge had a place to type it (5.6).
+            if (res.status === 401) {
+                const typed = again ? null : window.prompt(localStorage.getItem('mr_api_key')
+                    ? 'The node refused the key kept in this browser. Type its key (MR_API_KEY):'
+                    : 'This node has a key (MR_API_KEY). Type it to go on. It is kept in this browser.');
+                if (typed && typed.trim()) {
+                    api.setKey(typed.trim());
+                    // The page can ask again for what the key let it see.
+                    try { window.dispatchEvent(new Event('mr-key')); } catch (_) {}
+                    return api.request(endpoint, method, body, true);
+                }
+                return { error: 'Unauthorized: API Key Rejected.' };
+            }
+            // --- A DOOR THAT'S SHUT SAYS WHY (Dec 24) ---
+            // With no key, the node answers only its own machine, at localhost.
+            // Opened from another, or by the machine's address on the network,
+            // as the README's own steps said to, the dashboard called the node
+            // empty and offered to start one. The node gives its reason, and
+            // the page shows it, once (5.6).
+            if (res.status === 403) {
+                const { error } = await res.json();
+                if (error && !api.toldWhy) { api.toldWhy = true; window.alert(error); }
+                return { error: error || 'The node refused this page.' };
+            }
             return await res.json();
         } catch (e) {
             console.error('API Error:', e);
