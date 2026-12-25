@@ -97,6 +97,13 @@
                 });
                 loadIdentity();
                 loadPeers();
+            } else if (res && res.error) {
+                // Refused, or not reached: that isn't an empty node, so the page
+                // doesn't call it one, or offer to start a ring on it.
+                select.innerHTML = '<option>NO ANSWER</option>';
+                document.getElementById('statId').innerText = res.error;
+                document.getElementById('mainInterface').style.opacity = '0.5';
+                document.getElementById('mainInterface').style.pointerEvents = 'none';
             } else {
                 select.innerHTML = '<option>EMPTY NODE</option>';
                 document.getElementById('genesisPanel').style.display = 'block';
@@ -322,7 +329,7 @@
 <script>
 // Version is fetched, not embedded. Previously the title said v3.3.2 and the
 // header said v3.3.1 — the same page disagreeing with itself.
-fetch('/api/version').then(r => r.json()).then(v => {
+fetch('/api/version').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(v => {
     document.getElementById('mrVersion').textContent = `v${v.version} // CORE`;
     document.title = `Memory Ring Node v${v.version}`;
 }).catch(() => {});

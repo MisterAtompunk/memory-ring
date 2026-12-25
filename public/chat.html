@@ -292,7 +292,7 @@
                 const res = await fetch('/api/config/ears', { headers: getAuthHeaders() });
                 const data = await res.json();
                 earsAvailable = data.available;
-                if (!earsAvailable) document.getElementById('micBtn').style.display = 'none';
+                document.getElementById('micBtn').style.display = earsAvailable ? '' : 'none';
             } catch (e) {
                 document.getElementById('micBtn').style.display = 'none';
             }
@@ -379,7 +379,7 @@
                 const data = await res.json();
                 voiceAvailable = data.available;
                 voiceEntry = data.entry || null;
-                if (!voiceAvailable) document.getElementById('speakBtn').style.display = 'none';
+                document.getElementById('speakBtn').style.display = voiceAvailable ? '' : 'none';
             } catch (e) {
                 document.getElementById('speakBtn').style.display = 'none';
             }
@@ -645,6 +645,10 @@
             await loadVersion();
             const bootDelay = bootSequence();
             await checkEars();
+            // A key typed after the page opened: the ears and the voice are
+            // asked for again, so their buttons come back without a reload
+            // (5.6, Dec 23).
+            window.addEventListener('mr-key', () => { checkEars(); checkVoice(); });
             await checkVoice();
             const res = await api.listIdentities();
             const select = document.getElementById('idSelector');
@@ -709,6 +713,7 @@
         async function loadVersion() {
             try {
                 const r = await fetch('/api/version');
+                if (!r.ok) return;
                 const v = await r.json();
                 MR_VERSION_LINE = `MEMORY RING v${v.version} — ${v.codename}`;
             } catch (e) { /* boot banner degrades to the bare name */ }
@@ -917,7 +922,7 @@
                     if (finalOutput) {
                         addMsg('ai', finalOutput);
                         addGrounding(res.grounding);
-                        const recalledForTurn = (!autoReplyText ? res.recalled : null) || openRecalled;
+                        const recalledForTurn = res.recalled || openRecalled;
                         const exchangeForTurn = res.exchange || openExchange;
                         if (exchangeForTurn && recalledForTurn) addRecalled(recalledForTurn, exchangeForTurn);
                         showNumber(res);
