@@ -23,8 +23,8 @@ CAPTURE_INTERVAL=30000
 RESOLUTION_WIDTH=640
 RESOLUTION_HEIGHT=480
 
-# The node's key. Set it here when MR_API_KEY is set in the node's .env;
-# without it the node turns this eye away.
+# The node's key. From v4.1.0 an eye on another machine always needs it: set
+# the same MR_API_KEY here and in the node's .env, or the node turns it away.
 # MR_API_KEY=your-secret-key-here
 
 # --- WHEN THE EYE LOOKS (the delta filter) ---
